@@ -1,0 +1,36 @@
+[gd_scene format=3 uid="uid://glgjnq5i4k3g"]
+
+[ext_resource type="Script" uid="uid://b6nsm6gxi7d1o" path="res://scenes/board/board.gd" id="1_jnyf0"]
+[ext_resource type="Script" uid="uid://qy6g75s6gk3" path="res://scenes/board/cell.gd" id="2_knosr"]
+
+[node name="Board" type="Control" unique_id=1832065458]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_jnyf0")
+
+[node name="ColorRect" type="ColorRect" parent="." unique_id=1320872605]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="CenterContainer" type="CenterContainer" parent="." unique_id=745346912]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="GridContainer" type="GridContainer" parent="CenterContainer" unique_id=2105597957]
+layout_mode = 2
+columns = 9
+
+[node name="Node2D" type="Node2D" parent="." unique_id=114613256]
+script = ExtResource("2_knosr")
