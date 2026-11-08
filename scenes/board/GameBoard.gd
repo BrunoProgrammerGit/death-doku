@@ -1,0 +1,852 @@
+class_name DeathDokuGameBoard extends Control
+
+const GOLD := Color("#F39C12")
+const MUTED := Color("#D0CFD4")
+const PANEL := Color("#2A2A32")
+const ACCENT_RED := Color("#E74C3C")
+const CATEGORY_BACKGROUNDS := {
+	"HOGAR": "res://assets/backgrounds/bg_hogar.png",
+	"OFICINAS": "res://assets/backgrounds/bg_oficinas.png",
+	"TRABAJO": "res://assets/backgrounds/bg_trabajo.png",
+	"TURISTICO": "res://assets/backgrounds/bg_turistico.png"
+}
+const CATEGORY_TINTS := {
+	"HOGAR": Color("#292523"),
+	"OFICINAS": Color("#22252A"),
+	"TRABAJO": Color("#292720"),
+	"TURISTICO": Color("#20272A")
+}
+const CHARACTER_CARD_SCENE: PackedScene = preload("res://scenes/board/CharacterCard.tscn")
+const VISUAL_CATALOG := preload("res://data/case_visual_catalog.gd")
+
+var case_data: Dictionary = {}
+var cells: Array[DeathDokuBoardCell] = []
+var positions: Array[Dictionary] = []
+var selected_cell: DeathDokuBoardCell
+var note_mode: bool = false
+var elapsed_seconds: int = 0
+var time_limit_seconds: int = 600
+var timed_match_id: String = ""
+var versus_match_id: String = ""
+var hint_level: int = 1
+var _timed_match_started: bool = false
+var _timed_deadline_unix: int = 0
+var _server_clock_offset: float = 0.0
+var _api_x_offset: int = 0
+var _api_y_offset: int = 0
+var _default_floor_id: String = ""
+var _versus_waiting: bool = false
+var _elapsed_remainder: float = 0.0
+var _poll_elapsed: float = 0.0
+var _result_open: bool = false
+var _result_dialog_shown: bool = false
+var _request_started: bool = false
+var _layout_initialized: bool = false
+var _case_title: Label
+var _status: Label
+var _timer_label: Label
+var _characters: VBoxContainer
+var _clues: VBoxContainer
+var _grid: GridContainer
+var _board_layout: SplitContainer
+var _board_aspect: AspectRatioContainer
+var _side_panel: PanelContainer
+var _notes_input: LineEdit
+var _opponent_progress: ProgressBar
+var _progress_label: Label
+var _background_image: TextureRect
+var _background_tint: ColorRect
+
+
+func _ready() -> void:
+	_build_interface()
+	get_viewport().size_changed.connect(_update_responsive_layout)
+	_connect_api_signals()
+	case_data = APIService.selected_case
+	if case_data.is_empty() or not case_data.has("id"):
+		_status.text = tr("BOARD_SELECT_CASE")
+		return
+	_case_title.text = str(case_data.get("title", case_data.get("name", tr("BOARD_TITLE"))))
+	time_limit_seconds = int(
+		case_data.get("timeLimitSeconds", case_data.get("time_limit_seconds", 600))
+	)
+	_status.text = tr("BOARD_LOADING_CASE")
+	APIService.load_case(str(case_data["id"]))
+
+
+func _exit_tree() -> void:
+	_disconnect_api_signals()
+
+
+func _process(delta: float) -> void:
+	if case_data.is_empty() or _result_open:
+		return
+	if APIService.selected_mode != "timed" or _timed_match_started:
+		_elapsed_remainder += delta
+		if _elapsed_remainder >= 1.0:
+			var whole_seconds := int(_elapsed_remainder)
+			_elapsed_remainder -= whole_seconds
+			elapsed_seconds += whole_seconds
+	if APIService.selected_mode == "timed" and _timed_match_started:
+		if _remaining_seconds() <= 0:
+			_finish_timed_match(false)
+	_update_timer()
+	if APIService.selected_mode == "versus" and not versus_match_id.is_empty():
+		_poll_elapsed += delta
+		if _poll_elapsed >= 3.0:
+			_poll_elapsed = 0.0
+			if _versus_waiting:
+				APIService.load_open_versus_matches()
+			else:
+				APIService.load_versus_progress(versus_match_id)
+
+
+func _build_interface() -> void:
+	var background := ColorRect.new()
+	background.color = Color("#1E1E24")
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(background)
+	_background_image = TextureRect.new()
+	_background_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_background_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_background_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_background_image.modulate.a = 0.52
+	_background_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_background_image)
+	_background_tint = ColorRect.new()
+	_background_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_background_tint.color = Color("#121214", 0.64)
+	_background_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_background_tint)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	add_child(margin)
+
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 12)
+	margin.add_child(layout)
+	var header := HBoxContainer.new()
+	layout.add_child(header)
+	_case_title = Label.new()
+	_case_title.text = tr("BOARD_TITLE")
+	_case_title.add_theme_font_size_override("font_size", 25)
+	_case_title.add_theme_color_override("font_color", GOLD)
+	_case_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(_case_title)
+	_timer_label = Label.new()
+	_timer_label.add_theme_font_size_override("font_size", 20)
+	header.add_child(_timer_label)
+	var back_button := _button(tr("UI_BACK"))
+	back_button.pressed.connect(_leave_board)
+	header.add_child(back_button)
+
+	_board_layout = SplitContainer.new()
+	_board_layout.split_offset = 180
+	_board_layout.touch_dragger_enabled = true
+	_board_layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_board_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var board_scroll := ScrollContainer.new()
+	board_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	layout.add_child(board_scroll)
+	board_scroll.add_child(_board_layout)
+
+	var board_panel := _panel()
+	board_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_board_layout.add_child(board_panel)
+	var board_margin := MarginContainer.new()
+	board_margin.add_theme_constant_override("margin_left", 12)
+	board_margin.add_theme_constant_override("margin_right", 12)
+	board_margin.add_theme_constant_override("margin_top", 12)
+	board_margin.add_theme_constant_override("margin_bottom", 12)
+	board_panel.add_child(board_margin)
+	var board_center := CenterContainer.new()
+	board_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board_margin.add_child(board_center)
+	_board_aspect = AspectRatioContainer.new()
+	_board_aspect.ratio = 1.0
+	_board_aspect.stretch_mode = AspectRatioContainer.STRETCH_FIT
+	_board_aspect.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_board_aspect.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	board_center.add_child(_board_aspect)
+	_grid = GridContainer.new()
+	_grid.columns = 9
+	_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_grid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_grid.add_theme_constant_override("h_separation", 3)
+	_grid.add_theme_constant_override("v_separation", 3)
+	_board_aspect.add_child(_grid)
+
+	_side_panel = _panel()
+	_side_panel.custom_minimum_size = Vector2(270, 300)
+	_side_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_board_layout.add_child(_side_panel)
+	var side := VBoxContainer.new()
+	side.add_theme_constant_override("separation", 8)
+	_side_panel.add_child(side)
+	var characters_title := _section_title(tr("BOARD_CHARACTERS"))
+	side.add_child(characters_title)
+	var drag_instruction := Label.new()
+	drag_instruction.text = tr("BOARD_DRAG_INSTRUCTION")
+	drag_instruction.add_theme_color_override("font_color", MUTED)
+	drag_instruction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	side.add_child(drag_instruction)
+	var character_scroll := ScrollContainer.new()
+	character_scroll.custom_minimum_size.y = 96
+	character_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	side.add_child(character_scroll)
+	_characters = VBoxContainer.new()
+	_characters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_characters.add_theme_constant_override("separation", 6)
+	character_scroll.add_child(_characters)
+
+	var clues_title := _section_title(tr("BOARD_CLUES"))
+	side.add_child(clues_title)
+	var clues_scroll := ScrollContainer.new()
+	clues_scroll.custom_minimum_size.y = 90
+	side.add_child(clues_scroll)
+	_clues = VBoxContainer.new()
+	_clues.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clues_scroll.add_child(_clues)
+	var hint_button := _button(tr("BOARD_GET_HINT"))
+	hint_button.pressed.connect(_request_hint)
+	side.add_child(hint_button)
+	var notes_toggle := CheckButton.new()
+	notes_toggle.text = tr("BOARD_NOTES")
+	notes_toggle.toggled.connect(func(enabled: bool): note_mode = enabled)
+	side.add_child(notes_toggle)
+	_notes_input = LineEdit.new()
+	_notes_input.placeholder_text = tr("BOARD_CANDIDATE_HINT")
+	side.add_child(_notes_input)
+	var validate_button := _button(tr("BOARD_VALIDATE"))
+	validate_button.pressed.connect(_validate_solution)
+	side.add_child(validate_button)
+
+	var footer := HBoxContainer.new()
+	layout.add_child(footer)
+	_status = Label.new()
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.add_theme_color_override("font_color", MUTED)
+	footer.add_child(_status)
+	_progress_label = Label.new()
+	_progress_label.text = tr("BOARD_RIVAL_PROGRESS")
+	_progress_label.visible = false
+	footer.add_child(_progress_label)
+	_opponent_progress = ProgressBar.new()
+	_opponent_progress.custom_minimum_size.x = 180
+	_opponent_progress.max_value = 1.0
+	_opponent_progress.visible = false
+	footer.add_child(_opponent_progress)
+	_update_responsive_layout()
+
+
+func _connect_api_signals() -> void:
+	APIService.case_loaded.connect(_on_case_loaded)
+	APIService.case_validated.connect(_on_case_validated)
+	APIService.case_hint_received.connect(_on_hint_received)
+	APIService.timed_match_created.connect(_on_timed_match_created)
+	APIService.timed_match_finished.connect(_on_timed_match_finished)
+	APIService.versus_matches_loaded.connect(_on_open_matches_loaded)
+	APIService.versus_match_created.connect(_on_versus_match_ready)
+	APIService.versus_match_joined.connect(_on_versus_match_ready)
+	APIService.versus_progress_received.connect(_on_versus_progress_received)
+	APIService.versus_result_received.connect(_on_versus_result_received)
+	APIService.api_error.connect(_on_api_error)
+
+
+func _disconnect_api_signals() -> void:
+	_disconnect_signal(APIService.case_loaded, _on_case_loaded)
+	_disconnect_signal(APIService.case_validated, _on_case_validated)
+	_disconnect_signal(APIService.case_hint_received, _on_hint_received)
+	_disconnect_signal(APIService.timed_match_created, _on_timed_match_created)
+	_disconnect_signal(APIService.timed_match_finished, _on_timed_match_finished)
+	_disconnect_signal(APIService.versus_matches_loaded, _on_open_matches_loaded)
+	_disconnect_signal(APIService.versus_match_created, _on_versus_match_ready)
+	_disconnect_signal(APIService.versus_match_joined, _on_versus_match_ready)
+	_disconnect_signal(APIService.versus_progress_received, _on_versus_progress_received)
+	_disconnect_signal(APIService.versus_result_received, _on_versus_result_received)
+	_disconnect_signal(APIService.api_error, _on_api_error)
+
+
+func _disconnect_signal(source: Signal, callback: Callable) -> void:
+	if source.is_connected(callback):
+		source.disconnect(callback)
+
+
+func _update_responsive_layout() -> void:
+	if not is_instance_valid(_board_layout):
+		return
+	var viewport_size := get_viewport_rect().size
+	var compact := viewport_size.x < 900
+	if not _layout_initialized or _board_layout.vertical != compact:
+		_board_layout.vertical = compact
+		_board_layout.split_offset = (
+			maxi(80, int(viewport_size.y * 0.58)) if compact else int(viewport_size.x * 0.68)
+		)
+		_layout_initialized = true
+	_side_panel.custom_minimum_size = (Vector2(0, 280) if compact else Vector2(270, 300))
+
+
+func _on_case_loaded(dto: Dictionary) -> void:
+	if str(dto.get("id", "")) != str(case_data.get("id", "")):
+		return
+	if not _validate_case_dto(dto):
+		_status.text = tr("BOARD_CASE_INVALID")
+		UIManager.show_toast(_status.text, "error")
+		return
+	case_data = dto
+	APIService.selected_case = dto
+	_case_title.text = str(dto.get("title", tr("BOARD_TITLE")))
+	var case_visuals: Variant = dto.get("visuals", {})
+	var background_id := ""
+	if case_visuals is Dictionary:
+		background_id = str(case_visuals.get("backgroundId", ""))
+		_default_floor_id = str(case_visuals.get("floorId", ""))
+	else:
+		_default_floor_id = ""
+	_apply_category_background(str(dto.get("category", "")), background_id)
+	_build_case_grid(dto)
+	_build_character_cards(dto.get("characters", []))
+	_build_clues(dto.get("clues", []))
+	_status.text = tr("OFFLINE_DEMO_STATUS") if APIService.offline_mode else tr("BOARD_READY")
+	if APIService.offline_mode and APIService.selected_mode == "timed":
+		_timed_match_started = true
+		_status.text = tr("OFFLINE_TIMED_STATUS")
+	elif APIService.offline_mode and APIService.selected_mode == "versus":
+		APIService.selected_mode = "classic"
+		_status.text = tr("OFFLINE_VERSUS_UNAVAILABLE")
+	elif APIService.selected_mode == "timed":
+		APIService.start_timed_match(str(dto["id"]), time_limit_seconds)
+	elif APIService.selected_mode == "versus":
+		_progress_label.visible = true
+		_opponent_progress.visible = true
+		if not APIService.access_token.is_empty():
+			APIService.load_current_user()
+		APIService.load_open_versus_matches()
+	_update_timer()
+
+
+func _build_case_grid(dto: Dictionary) -> void:
+	for child in _grid.get_children():
+		child.queue_free()
+	cells.clear()
+	positions.clear()
+	var rows := maxi(1, int(dto.get("rows", 9)))
+	var columns := maxi(1, int(dto.get("columns", 9)))
+	_grid.columns = columns
+	_board_aspect.ratio = float(columns) / float(rows)
+	var cells_by_coordinate: Dictionary = {}
+	for cell_data: Variant in dto.get("cells", []):
+		var key := _coordinate_key(
+			int(cell_data["x"]) - _api_x_offset, int(cell_data["y"]) - _api_y_offset
+		)
+		cells_by_coordinate[key] = cell_data
+	for y in range(rows):
+		for x in range(columns):
+			var key := _coordinate_key(x, y)
+			var cell_dto: Dictionary = cells_by_coordinate[key]
+			var occupable: bool = cell_dto["occupable"]
+			var cell := DeathDokuBoardCell.new()
+			cell.board = self
+			var visual_data: Variant = cell_dto.get("visual", {})
+			var visual: Dictionary = visual_data.duplicate() if visual_data is Dictionary else {}
+			if not visual.has("floorId"):
+				visual["floorId"] = _default_floor_id
+			cell.configure(x, y, occupable, str(cell_dto.get("name", "")), visual)
+			cell.custom_minimum_size = Vector2(32, 32)
+			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
+			cell.pressed.connect(_on_cell_pressed.bind(cell))
+			_grid.add_child(cell)
+			cells.append(cell)
+	if cells.is_empty():
+		_status.text = tr("BOARD_EMPTY_GRID")
+
+
+func _validate_case_dto(dto: Dictionary) -> bool:
+	var rows_value: Variant = dto.get("rows")
+	var columns_value: Variant = dto.get("columns")
+	if not _is_positive_integer(rows_value) or not _is_positive_integer(columns_value):
+		return false
+	var rows := int(rows_value)
+	var columns := int(columns_value)
+	var cell_dtos: Variant = dto.get("cells")
+	var character_dtos: Variant = dto.get("characters")
+	var clue_dtos: Variant = dto.get("clues")
+	if (
+		not cell_dtos is Array
+		or not character_dtos is Array
+		or character_dtos.is_empty()
+		or not clue_dtos is Array
+	):
+		return false
+	var cells_array: Array = cell_dtos
+	var characters_array: Array = character_dtos
+	if not _validate_case_cells(cells_array, rows, columns):
+		return false
+	return _validate_case_characters(characters_array)
+
+
+func _validate_case_cells(cell_dtos: Array, rows: int, columns: int) -> bool:
+	if cell_dtos.size() != rows * columns:
+		return false
+	var min_x := columns
+	var min_y := rows
+	var max_x := -1
+	var max_y := -1
+	for cell_dto: Variant in cell_dtos:
+		if (
+			not cell_dto is Dictionary
+			or not _is_integer_value(cell_dto.get("x"))
+			or not _is_integer_value(cell_dto.get("y"))
+			or typeof(cell_dto.get("occupable")) != TYPE_BOOL
+		):
+			return false
+		var x := int(cell_dto["x"])
+		var y := int(cell_dto["y"])
+		min_x = mini(min_x, x)
+		min_y = mini(min_y, y)
+		max_x = maxi(max_x, x)
+		max_y = maxi(max_y, y)
+
+	_api_x_offset = 0 if min_x == 0 else 1 if min_x == 1 else -1
+	_api_y_offset = 0 if min_y == 0 else 1 if min_y == 1 else -1
+	if (
+		_api_x_offset < 0
+		or _api_y_offset < 0
+		or max_x - _api_x_offset != columns - 1
+		or max_y - _api_y_offset != rows - 1
+	):
+		return false
+
+	var coordinates: Dictionary = {}
+	for cell_dto: Dictionary in cell_dtos:
+		var x := int(cell_dto["x"]) - _api_x_offset
+		var y := int(cell_dto["y"]) - _api_y_offset
+		if x < 0 or x >= columns or y < 0 or y >= rows:
+			return false
+		var key := _coordinate_key(x, y)
+		if coordinates.has(key):
+			return false
+		coordinates[key] = true
+	return coordinates.size() == rows * columns
+
+
+func _validate_case_characters(character_dtos: Array) -> bool:
+	var character_ids: Dictionary = {}
+	for character_dto: Variant in character_dtos:
+		if not character_dto is Dictionary:
+			return false
+		var character_id := str(character_dto.get("id", "")).strip_edges()
+		if character_id.is_empty() or str(character_dto.get("name", "")).strip_edges().is_empty():
+			return false
+		if character_ids.has(character_id):
+			return false
+		character_ids[character_id] = true
+	return true
+
+
+func _is_positive_integer(value: Variant) -> bool:
+	return _is_integer_value(value) and int(value) > 0
+
+
+func _is_integer_value(value: Variant) -> bool:
+	return (
+		typeof(value) == TYPE_INT
+		or (typeof(value) == TYPE_FLOAT and float(value) == floorf(float(value)))
+	)
+
+
+func _build_character_cards(character_dtos: Variant) -> void:
+	for child in _characters.get_children():
+		child.queue_free()
+	if not character_dtos is Array:
+		_status.text = tr("BOARD_INVALID_CHARACTERS")
+		return
+	for character_dto: Variant in character_dtos:
+		if not character_dto is Dictionary:
+			continue
+		var card := CHARACTER_CARD_SCENE.instantiate() as DeathDokuCharacterCard
+		card.setup(character_dto)
+		_characters.add_child(card)
+
+
+func _build_clues(clue_dtos: Variant) -> void:
+	for child in _clues.get_children():
+		child.queue_free()
+	if not clue_dtos is Array or clue_dtos.is_empty():
+		var empty_label := Label.new()
+		empty_label.text = tr("BOARD_NO_CLUES")
+		_clues.add_child(empty_label)
+		return
+	for clue_dto: Variant in clue_dtos:
+		if clue_dto is Dictionary:
+			var clue_label := Label.new()
+			clue_label.text = "• " + str(clue_dto.get("text", ""))
+			clue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			_clues.add_child(clue_label)
+
+
+func assign_character(
+	cell: DeathDokuBoardCell, character: Dictionary, portrait: Texture2D = null
+) -> void:
+	if not cell.occupable or note_mode:
+		if note_mode:
+			_status.text = tr("BOARD_DISABLE_NOTES_FOR_DROP")
+		return
+	var dragged_character_id := str(character.get("id", ""))
+	if dragged_character_id.is_empty():
+		_status.text = tr("BOARD_CHARACTER_ID_MISSING")
+		return
+	for existing_cell in cells:
+		if existing_cell != cell and existing_cell.character_id == dragged_character_id:
+			existing_cell.clear_character()
+			_remove_position(existing_cell.cell_x, existing_cell.cell_y)
+	var character_name := str(character.get("name", ""))
+	var character_portrait := (
+		portrait
+		if portrait != null
+		else DeathDokuCharacterCard.portrait_for(
+			dragged_character_id,
+			str(character.get("texturePath", character.get("texture_path", "")))
+		)
+	)
+	cell.set_character(dragged_character_id, character_name, character_portrait)
+	_set_position(cell.cell_x, cell.cell_y, cell.character_id)
+	_animate_cell(cell, GOLD)
+	_send_versus_progress()
+
+
+func _on_cell_pressed(cell: DeathDokuBoardCell) -> void:
+	selected_cell = cell
+	if not note_mode:
+		if not cell.character_id.is_empty():
+			cell.clear_character()
+			_remove_position(cell.cell_x, cell.cell_y)
+			_send_versus_progress()
+		return
+	var candidate_text := _notes_input.text.strip_edges()
+	if candidate_text.is_empty():
+		_status.text = tr("BOARD_ENTER_CANDIDATE")
+		return
+	cell.candidates = candidate_text
+	cell.text = candidate_text
+	_animate_cell(cell, GOLD)
+
+
+func _set_position(x: int, y: int, character_id: String) -> void:
+	_remove_position(x, y)
+	positions.append({"characterId": character_id, "x": x, "y": y})
+
+
+func _remove_position(x: int, y: int) -> void:
+	for index in range(positions.size() - 1, -1, -1):
+		var position: Dictionary = positions[index]
+		if int(position.get("x", -1)) == x and int(position.get("y", -1)) == y:
+			positions.remove_at(index)
+
+
+func _validate_solution() -> void:
+	if case_data.is_empty() or _request_started:
+		return
+	_request_started = true
+	_status.text = tr("BOARD_CHECKING")
+	if APIService.selected_mode == "versus":
+		if versus_match_id.is_empty():
+			_request_started = false
+			_status.text = tr("BOARD_WAITING_FOR_MATCH")
+			return
+		APIService.submit_versus_solution(versus_match_id, _solution_payload())
+	else:
+		APIService.validate_case(str(case_data.get("id", "")), _positions_for_api())
+
+
+func _on_case_validated(result: Dictionary) -> void:
+	_request_started = false
+	if bool(result.get("valid", false)) and bool(result.get("killerFound", false)):
+		if APIService.selected_mode == "timed":
+			_finish_timed_match(true)
+		else:
+			_show_result(true, result)
+	elif bool(result.get("valid", false)):
+		_status.text = tr("BOARD_VALID_BUT_KILLER_MISSING")
+	else:
+		_status.text = (
+			"%s (%d/%d)"
+			% [
+				tr("BOARD_NOT_SOLVED"),
+				int(result.get("correctCount", 0)),
+				int(result.get("total", positions.size()))
+			]
+		)
+		for cell in cells:
+			if not cell.character_id.is_empty():
+				_animate_cell(cell, ACCENT_RED)
+
+
+func _request_hint() -> void:
+	if case_data.is_empty():
+		return
+	APIService.request_case_hint(str(case_data.get("id", "")), hint_level)
+	hint_level += 1
+
+
+func _on_hint_received(hint: Dictionary) -> void:
+	_status.text = str(hint.get("text", tr("BOARD_HINT_READY")))
+	UIManager.show_toast(tr("BOARD_HINT_READY"), "hint")
+
+
+func _apply_category_background(category: String, background_id: String = "") -> void:
+	var normalized_category := category.to_upper()
+	var background_path := str(CATEGORY_BACKGROUNDS.get(normalized_category, ""))
+	var background_texture := VISUAL_CATALOG.background_for(background_id)
+	if background_texture == null and not background_path.is_empty():
+		if ResourceLoader.exists(background_path):
+			background_texture = load(background_path) as Texture2D
+	_background_image.texture = background_texture
+	_background_tint.color = Color(
+		CATEGORY_TINTS.get(normalized_category, Color("#1E1E24")),
+		0.62 if background_texture != null else 1.0
+	)
+
+
+func _on_timed_match_created(match_data: Dictionary) -> void:
+	timed_match_id = str(match_data.get("matchId", ""))
+	if timed_match_id.is_empty():
+		APIService.api_error.emit(0, "La partida contrarreloj no devolvió matchId.")
+		return
+	_timed_match_started = true
+	var started_at := str(match_data.get("startedAt", ""))
+	var deadline := str(match_data.get("deadline", ""))
+	if not started_at.is_empty() and not deadline.is_empty():
+		var started_unix := Time.get_unix_time_from_datetime_string(started_at)
+		_timed_deadline_unix = Time.get_unix_time_from_datetime_string(deadline)
+		if started_unix > 0 and _timed_deadline_unix > started_unix:
+			_server_clock_offset = float(started_unix - Time.get_unix_time_from_system())
+	_status.text = tr("BOARD_TIMED_STARTED")
+
+
+func _finish_timed_match(won: bool) -> void:
+	if APIService.offline_mode:
+		_show_result(won, {"timeSeconds": elapsed_seconds, "bonus": 0, "xpDelta": 0})
+		return
+	if timed_match_id.is_empty():
+		_show_result(won, {"timeSeconds": elapsed_seconds, "bonus": 0, "xpDelta": 0})
+		return
+	_result_open = true
+	APIService.finish_timed_match(timed_match_id, _solution_payload())
+
+
+func _on_timed_match_finished(result: Dictionary) -> void:
+	_show_result(bool(result.get("won", false)), result)
+
+
+func _on_open_matches_loaded(matches: Array) -> void:
+	var own_match_is_waiting := false
+	for match_dto: Variant in matches:
+		if not match_dto is Dictionary:
+			continue
+		var candidate_id := str(match_dto.get("matchId", ""))
+		var candidate_case_id := str(match_dto.get("caseId", ""))
+		if candidate_id == versus_match_id and not candidate_id.is_empty():
+			own_match_is_waiting = true
+			continue
+		if candidate_id.is_empty():
+			continue
+		if not candidate_case_id.is_empty() and candidate_case_id != str(case_data.get("id", "")):
+			continue
+		APIService.join_versus_match(candidate_id)
+		_status.text = tr("BOARD_JOINING_MATCH")
+		return
+	if versus_match_id.is_empty():
+		APIService.create_versus_match(str(case_data.get("id", "")))
+		_status.text = tr("BOARD_CREATING_MATCH")
+	elif _versus_waiting:
+		if own_match_is_waiting:
+			_status.text = tr("BOARD_WAITING_FOR_OPPONENT")
+		else:
+			_versus_waiting = false
+			_status.text = tr("BOARD_VERSUS_READY")
+			APIService.load_versus_progress(versus_match_id)
+
+
+func _on_versus_match_ready(match_data: Dictionary) -> void:
+	versus_match_id = str(match_data.get("matchId", versus_match_id))
+	_versus_waiting = str(match_data.get("status", "")).to_upper() == "WAITING"
+	if _versus_waiting:
+		_status.text = tr("BOARD_WAITING_FOR_OPPONENT")
+	else:
+		_status.text = tr("BOARD_VERSUS_READY")
+		_send_versus_progress()
+
+
+func _send_versus_progress() -> void:
+	if APIService.selected_mode != "versus" or versus_match_id.is_empty():
+		return
+	var occupable_cells := 0
+	for cell in cells:
+		if cell.occupable:
+			occupable_cells += 1
+	var progress := float(positions.size()) / float(maxi(1, occupable_cells))
+	APIService.update_versus_progress(versus_match_id, progress)
+
+
+func _on_versus_progress_received(progress: Dictionary) -> void:
+	_opponent_progress.value = clampf(float(progress.get("rival", 0.0)), 0.0, 1.0)
+	_progress_label.text = (
+		"%s: %d%%" % [tr("BOARD_RIVAL_PROGRESS"), roundi(_opponent_progress.value * 100.0)]
+	)
+	if float(progress.get("me", 0.0)) > 0.0:
+		_status.text = "%s: %d%%" % [tr("BOARD_MY_PROGRESS"), roundi(float(progress["me"]) * 100.0)]
+
+
+func _on_versus_result_received(result: Dictionary) -> void:
+	_request_started = false
+	_show_result(str(result.get("winnerId", "")) == str(result.get("userId", "")), result)
+
+
+func _on_api_error(status_code: int, message: String) -> void:
+	_request_started = false
+	_status.text = message
+	if status_code == 401:
+		_status.text = tr("ERROR_SESSION_EXPIRED")
+	if APIService.selected_mode == "timed" and _result_open and not _result_dialog_shown:
+		_show_result(false, {"timeSeconds": elapsed_seconds, "xpDelta": 0})
+
+
+func _show_result(won: bool, result: Dictionary) -> void:
+	if _result_dialog_shown:
+		return
+	_result_open = true
+	_result_dialog_shown = true
+	var winner_id := str(result.get("winnerId", ""))
+	if not winner_id.is_empty() and not APIService.current_user_id.is_empty():
+		won = winner_id == APIService.current_user_id
+	var dialog := AcceptDialog.new()
+	dialog.title = tr("BOARD_CASE_CLEARED") if won else tr("BOARD_NOT_SOLVED")
+	dialog.dialog_text = (
+		"%s\n%s: %d\n%s: %d"
+		% [
+			tr("BOARD_RESULT_WIN") if won else tr("BOARD_RESULT_LOSS"),
+			tr("BOARD_TIME"),
+			int(result.get("timeSeconds", elapsed_seconds)),
+			tr("BOARD_XP_BONUS"),
+			int(result.get("xpDelta", result.get("bonus", 0)))
+		]
+	)
+	add_child(dialog)
+	dialog.confirmed.connect(func(): dialog.queue_free())
+	dialog.popup_centered()
+	UIManager.show_toast(
+		tr("BOARD_RESULT_WIN") if won else tr("BOARD_RESULT_LOSS"), "success" if won else "error"
+	)
+
+
+func _update_timer() -> void:
+	if not is_instance_valid(_timer_label):
+		return
+	var displayed_seconds := (
+		_remaining_seconds() if APIService.selected_mode == "timed" else elapsed_seconds
+	)
+	_timer_label.text = "%02d:%02d" % [int(displayed_seconds / 60), displayed_seconds % 60]
+
+
+func _remaining_seconds() -> int:
+	if _timed_deadline_unix > 0:
+		var estimated_server_time := Time.get_unix_time_from_system() + _server_clock_offset
+		return maxi(0, _timed_deadline_unix - int(estimated_server_time))
+	return maxi(0, time_limit_seconds - elapsed_seconds)
+
+
+func _animate_cell(cell: Control, color: Color) -> void:
+	var tween := create_tween()
+	tween.tween_property(cell, "modulate", color, 0.12)
+	tween.tween_property(cell, "modulate", Color.WHITE, 0.32)
+
+
+func _coordinate_key(x: int, y: int) -> String:
+	return "%d:%d" % [x, y]
+
+
+func _positions_for_api() -> Array[Dictionary]:
+	var api_positions: Array[Dictionary] = []
+	for position: Dictionary in positions:
+		api_positions.append(
+			{
+				"characterId": str(position["characterId"]),
+				"x": int(position["x"]) + _api_x_offset,
+				"y": int(position["y"]) + _api_y_offset
+			}
+		)
+	return api_positions
+
+
+func _solution_payload() -> Dictionary:
+	return {"positions": _positions_for_api()}
+
+
+func _leave_board() -> void:
+	get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
+
+
+func _panel() -> PanelContainer:
+	var panel := PanelContainer.new()
+	var style := StyleBoxFlat.new()
+	style.bg_color = PANEL
+	style.border_color = Color("#494951")
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	style.content_margin_top = 12
+	style.content_margin_bottom = 12
+	panel.add_theme_stylebox_override("panel", style)
+	return panel
+
+
+func _section_title(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", 17)
+	label.add_theme_color_override("font_color", GOLD)
+	return label
+
+
+func _button(text: String) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size.y = 46
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.add_theme_font_size_override("font_size", 15)
+	button.add_theme_color_override("font_color", Color("#E6E3DD"))
+	button.add_theme_color_override("font_hover_color", GOLD)
+	button.add_theme_stylebox_override("normal", _stylebox(PANEL, Color("#494951")))
+	button.add_theme_stylebox_override("hover", _stylebox(Color("#383840"), GOLD))
+	button.add_theme_stylebox_override("pressed", _stylebox(Color("#45434A"), GOLD))
+	button.pivot_offset = Vector2(70, 23)
+	UIManager.bind_hover(button)
+	return button
+
+
+func _stylebox(background: Color, border: Color) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = background
+	style.border_color = border
+	style.set_border_width_all(1)
+	style.set_corner_radius_all(8)
+	style.shadow_color = Color(0, 0, 0, 0.20)
+	style.shadow_size = 5
+	style.shadow_offset = Vector2(0, 2)
+	style.content_margin_left = 12
+	style.content_margin_right = 12
+	return style

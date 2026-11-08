@@ -1,0 +1,16 @@
+[gd_scene load_steps=2 format=3]
+
+; AuthModal
+; Window
+; └── AuthModal.gd builds:
+;     ├── Background (ColorRect)
+;     └── MarginContainer
+;         └── VBoxContainer (title, username, email, password, avatar,
+;             submit button, mode switch, status)
+
+[ext_resource type="Script" path="res://scenes/user/AuthModal.gd" id="1_auth"]
+
+[node name="AuthModal" type="Window"]
+initial_position = 2
+size = Vector2i(460, 520)
+script = ExtResource("1_auth")
