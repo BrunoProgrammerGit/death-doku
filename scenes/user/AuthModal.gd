@@ -103,7 +103,6 @@ func _build_interface() -> void:
 		var avatar_button := Button.new()
 		avatar_button.custom_minimum_size = Vector2(64, 64)
 		avatar_button.icon = texture
-		avatar_button.icon_max_width = 52
 		avatar_button.expand_icon = true
 		avatar_button.tooltip_text = tr("AUTH_AVATAR_PREVIEW")
 		avatar_button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -210,7 +209,8 @@ func _on_registered(_user: Dictionary) -> void:
 
 
 func _on_api_error(_status_code: int, message: String) -> void:
-	_submit.disabled = false
+	if is_instance_valid(_submit):
+		_submit.disabled = false
 	_status.text = message
 
 

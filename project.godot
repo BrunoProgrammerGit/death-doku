@@ -16,6 +16,11 @@ run/main_scene="res://scenes/main_menu/main_menu.tscn"
 config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
 
+[autoload]
+
+APIService="*res://autoload/APIService.gd"
+UIManager="*res://autoload/UIManager.gd"
+
 [display]
 
 window/size/viewport_width=1280

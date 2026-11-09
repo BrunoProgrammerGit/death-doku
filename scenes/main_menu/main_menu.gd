@@ -257,7 +257,7 @@ func _stylebox(color: Color, radius: int, border_color: Color) -> StyleBoxFlat:
 
 func _start_game() -> void:
 	status_label.text = "ABRIENDO TABLERO..."
-	get_tree().change_scene_to_file("res://scenes/board/board.tscn")
+	get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
 
 func _show_message(message: String) -> void:
 	if status_label:

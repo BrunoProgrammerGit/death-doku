@@ -163,11 +163,7 @@ func _update_responsive_layout() -> void:
 
 
 func _login() -> void:
-	if _email.text.strip_edges().is_empty() or _password.text.is_empty():
-		_status.text = tr("PROFILE_CREDENTIALS_REQUIRED")
-		return
-	_status.text = tr("PROFILE_SIGNING_IN")
-	APIService.login(_email.text.strip_edges(), _password.text)
+	_open_auth_modal()
 
 
 func _on_login_succeeded(_user: Dictionary) -> void:

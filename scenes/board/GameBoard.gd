@@ -522,7 +522,7 @@ func assign_character(
 		)
 	)
 	cell.set_character(dragged_character_id, character_name, character_portrait)
-	_set_position(cell.cell_x, cell.cell_y, cell.character_id)
+	_store_position(cell.cell_x, cell.cell_y, cell.character_id)
 	_animate_cell(cell, GOLD)
 	_send_versus_progress()
 
@@ -544,7 +544,7 @@ func _on_cell_pressed(cell: DeathDokuBoardCell) -> void:
 	_animate_cell(cell, GOLD)
 
 
-func _set_position(x: int, y: int, character_id: String) -> void:
+func _store_position(x: int, y: int, character_id: String) -> void:
 	_remove_position(x, y)
 	positions.append({"characterId": character_id, "x": x, "y": y})
 
