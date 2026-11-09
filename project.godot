@@ -21,6 +21,15 @@ config/icon="res://icon.svg"
 APIService="*res://autoload/APIService.gd"
 UIManager="*res://autoload/UIManager.gd"
 
+[deathdoku]
+
+api/base_url="http://127.0.0.1:8765"
+keycloak/base_url="http://127.0.0.1:8180"
+keycloak/realm="hopedoku"
+keycloak/client_id="hopedoku-godot"
+http/timeout_seconds=15.0
+http/refresh_margin_seconds=60.0
+
 [display]
 
 window/size/viewport_width=1280
