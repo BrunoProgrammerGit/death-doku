@@ -1,0 +1,121 @@
+keys,es,en
+AUTH_AVATAR_OPTIONAL,Elige un retrato (opcional),Choose a portrait (optional)
+AUTH_AVATAR_PREVIEW,Seleccionar este avatar,Select this avatar
+AUTH_LOGIN_ACTION,Iniciar sesión,Sign in
+AUTH_LOGIN_TITLE,Inicia sesión en tu cuenta,Sign in to your account
+AUTH_REGISTERED_SIGN_IN,Cuenta creada. Inicia sesión para continuar.,Account created. Sign in to continue.
+AUTH_REGISTER_ACTION,Crear cuenta,Create account
+AUTH_REGISTER_TITLE,Crea tu cuenta,Create your account
+AUTH_SENDING,Enviando solicitud...,Sending request...
+AUTH_SWITCH_TO_LOGIN,¿Ya tienes cuenta? Inicia sesión,Already registered? Sign in
+AUTH_SWITCH_TO_REGISTER,¿Eres nuevo? Crea una cuenta,New here? Create an account
+AUTH_TITLE,Cuenta de detective,Detective account
+AUTH_USERNAME,Nombre de usuario,Username
+AUTH_USERNAME_REQUIRED,Ingresa un nombre de usuario.,Enter a username.
+BOARD_CANDIDATE_HINT,Marcas candidatas,Candidate marks
+BOARD_CASE_CLEARED,CASO RESUELTO,CASE SOLVED
+BOARD_CASE_INVALID,El caso no se pudo cargar correctamente.,The case could not be loaded correctly.
+BOARD_CHARACTERS,PERSONAJES,CHARACTERS
+BOARD_CHARACTER_ID_MISSING,Este personaje no tiene un identificador válido.,This character has no valid identifier.
+BOARD_CHECKING,Verificando deducción...,Checking deduction...
+BOARD_CLUES,Indicios / Evidencias,Clues / Evidence
+BOARD_CREATING_MATCH,Creando sala versus...,Creating versus room...
+BOARD_DISABLE_NOTES_FOR_DROP,Desactiva el modo notas para colocar un personaje.,Disable notes mode to place a character.
+BOARD_DRAG_INSTRUCTION,Arrastra cada retrato a una casilla del tablero.,Drag each portrait onto a board cell.
+BOARD_EMPTY_GRID,El caso devolvió un tablero vacío.,The case returned an empty board.
+BOARD_ENTER_CANDIDATE,Primero ingresa marcas candidatas.,Enter candidate marks first.
+BOARD_GET_HINT,Pedir una pista,Request a hint
+BOARD_HINT_READY,Pista recibida.,Hint received.
+BOARD_INVALID_CHARACTERS,La lista de personajes tiene un formato inválido.,The character list has an invalid format.
+BOARD_JOINING_MATCH,Uniéndote a la sala versus...,Joining versus room...
+BOARD_LOADING_CASE,Cargando evidencias del caso...,Loading case evidence...
+BOARD_MY_PROGRESS,Tu progreso,Your progress
+BOARD_NOTES,Modo notas,Notes mode
+BOARD_NOT_SOLVED,Deducción incompleta,Deduction incomplete
+BOARD_NO_CLUES,No hay indicios disponibles.,No evidence available.
+BOARD_READY,Caso listo. Coloca los personajes para investigar.,Case ready. Place the characters to investigate.
+BOARD_RESULT_LOSS,No se resolvió el caso.,The case was not solved.
+BOARD_RESULT_WIN,Caso resuelto correctamente.,Case solved successfully.
+BOARD_RIVAL_PROGRESS,Rival,Opponent
+BOARD_SELECT_CASE,Selecciona un caso para comenzar.,Select a case to begin.
+BOARD_TIME,Tiempo,Time
+BOARD_TIMED_STARTED,¡Comenzó la contrarreloj. Suerte!,Time trial started. Good luck!
+BOARD_TITLE,TABLERO DEL CASO,CASE BOARD
+BOARD_VALIDATE,Validar deducción,Submit deduction
+BOARD_VALID_BUT_KILLER_MISSING,Las posiciones son válidas pero falta identificar al culpable.,The placements are valid but the culprit is not identified.
+BOARD_VERSUS_READY,Rival conectado. ¡Resuelve el caso!,Opponent connected. Solve the case!
+BOARD_WAITING_FOR_MATCH,Esperando una partida versus...,Waiting for a versus match...
+BOARD_WAITING_FOR_OPPONENT,Esperando que se una un rival...,Waiting for an opponent to join...
+BOARD_XP_BONUS,XP obtenida,XP earned
+CASES_ANY_DIFFICULTY,Cualquier dificultad,Any difficulty
+CASES_CATEGORY,Categoría,Category
+CASES_CLASSIC,Clásico,Classic
+CASES_COUNT,casos encontrados,cases found
+CASES_DIFFICULTY,Dificultad,Difficulty
+CASES_EASY,Fácil,Easy
+CASES_EMPTY,No se encontraron casos.,No cases found.
+CASES_HARD,Difícil,Hard
+CASES_LOADING,Cargando expedientes...,Loading case files...
+CASES_MEDIUM,Media,Medium
+CASES_MODE_CLASSIC,Clásico,Classic
+CASES_MODE_SELECTED,Modo seleccionado,Mode selected
+CASES_MODE_TIMED,Contrarreloj,Time trial
+CASES_MODE_VERSUS,Versus,Versus
+CASES_OPEN,Abrir caso,Open case
+CASES_TIMED,Contrarreloj,Time trial
+CASES_TITLE,EXPEDIENTES,CASE FILES
+CASES_UNTITLED,Caso sin título,Untitled case
+CASES_VERSUS,Versus,Versus
+CHARACTER_SUSPECT,Sospechoso,Suspect
+CHARACTER_UNKNOWN,Personaje desconocido,Unknown character
+CHARACTER_VICTIM,Víctima,Victim
+ERROR_SESSION_EXPIRED,Tu sesión venció. Inicia sesión nuevamente.,Your session expired. Please sign in again.
+MENU_HELP_TITLE,Cómo jugar,How to play
+OFFLINE_DEMO_STATUS,Demostración sin conexión · Explora los casos localmente.,Offline demo · Explore the cases locally.
+OFFLINE_TIMED_STATUS,Contrarreloj local iniciada. El resultado no se enviará al servidor.,Offline time trial started. Your result will not be sent to the server.
+OFFLINE_VERSUS_UNAVAILABLE,El modo versus necesita conexión al servidor. Puedes seguir jugando localmente.,Versus mode needs a server connection. You can still play locally.
+PROFILE_ACHIEVEMENT,Logro,Achievement
+PROFILE_ACHIEVEMENTS,Logros,Achievements
+PROFILE_BEST_TIME,Mejor tiempo,Best time
+PROFILE_CASES_SOLVED,Casos resueltos,Cases solved
+PROFILE_CREDENTIALS_REQUIRED,Ingresa correo y contraseña.,Enter email and password.
+PROFILE_EMAIL,Correo electrónico,Email
+PROFILE_EXPERIENCE,Experiencia,Experience
+PROFILE_LOGIN,Iniciar sesión,Sign in
+PROFILE_LOGIN_OK,Sesión iniciada.,Signed in.
+PROFILE_LOGIN_REQUIRED,Inicia sesión para cargar tu perfil.,Sign in to load your profile.
+PROFILE_NO_ACHIEVEMENTS,Aún no hay logros desbloqueados.,No achievements unlocked yet.
+PROFILE_NO_RANKING,El ranking todavía no está disponible.,Ranking is not available yet.
+PROFILE_PASSWORD,Contraseña,Password
+PROFILE_PLAYER,Detective,Detective
+PROFILE_RANKING,Mejores detectives,Top detectives
+PROFILE_SIGN_IN,Iniciar sesión,Sign in
+PROFILE_STATISTICS,Estadísticas,Statistics
+PROFILE_STREAK,Racha de victorias,Win streak
+PROFILE_TITLE,PERFIL DE DETECTIVE,DETECTIVE PROFILE
+PROFILE_TOTAL_TIME,Tiempo total de juego,Total play time
+TUTORIAL_TEXT,Arrastra un personaje a una casilla. Usa Notas para registrar candidatos y abre Indicios para consultar evidencia. Envía tu deducción para verificar al culpable.,Drag a character onto a board cell. Use Notes to record candidates; expand Clues for evidence. Submit your deduction to verify the culprit.
+UI_BACK,Volver,Back
+UI_PROFILE,Perfil,Profile
+UI_TUTORIAL,Tutorial,Tutorial
+CASES_ALL_CATEGORIES,Todas las categorías,All categories
+CASES_HOME,Hogar,Home
+CASES_OFFICES,Oficinas,Offices
+CASES_WORK,Trabajo,Work
+CASES_TOURIST,Sitios turísticos,Tourist sites
+CASES_CATEGORY_UNKNOWN,Otra,Other
+CASES_DIFFICULTY_UNKNOWN,Dificultad sin especificar,Unknown difficulty
+MENU_NAV_DOSSIER,DOSSIER,DOSSIER
+MENU_NAV_ARCHIVES,ARCHIVES,ARCHIVES
+MENU_NAV_FORENSICS,FORENSICS,FORENSICS
+MENU_NAV_CONFIG,CONFIG,CONFIG
+MENU_CONFIG_MESSAGE,Configuracion del sistema,System configuration
+MENU_TERMINAL_ONLINE,TERMINAL: ONLINE,TERMINAL: ONLINE
+MENU_FOOTER,DEATHDOKU v1.4.2  |  BUREAU FORENSE  //  TODOS LOS DERECHOS RESERVADOS,DEATHDOKU v1.4.2  |  FORENSIC BUREAU  //  ALL RIGHTS RESERVED
+MENU_PLAY,▶  JUGAR,▶  PLAY
+MENU_TIMED,◷  CONTRARRELOJ,◷  TIMED
+MENU_VERSUS,⚔  MODO VERSUS,⚔  VERSUS MODE
+MENU_OPTIONS,☷  OPCIONES,☷  OPTIONS
+MENU_STATUS_READY,SISTEMA LISTO,SYSTEM READY
+MENU_OPENING_BOARD,ABRIENDO TABLERO...,OPENING BOARD...
+MENU_COMING_SOON,PROXIMAMENTE,COMING SOON

@@ -82,7 +82,7 @@ func _build_interface() -> void:
 	center.add_child(_build_menu())
 
 	var footer := Label.new()
-	footer.text = "DEATHDOKU v1.4.2  |  BUREAU FORENSE  //  TODOS LOS DERECHOS RESERVADOS"
+	footer.text = tr("MENU_FOOTER")
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_theme_font_size_override("font_size", 11)
 	footer.add_theme_color_override("font_color", MUTED.darkened(0.15))
@@ -115,15 +115,15 @@ func _build_top_bar() -> Control:
 
 	var nav := HBoxContainer.new()
 	nav.add_theme_constant_override("separation", 4)
-	for item in ["DOSSIER", "ARCHIVES", "FORENSICS", "CONFIG"]:
-		var button := _make_text_button(item, item == "DOSSIER")
-		if item == "CONFIG":
-			button.pressed.connect(_show_message.bind("Configuracion del sistema"))
+	for item: String in ["MENU_NAV_DOSSIER", "MENU_NAV_ARCHIVES", "MENU_NAV_FORENSICS", "MENU_NAV_CONFIG"]:
+		var button := _make_text_button(tr(item), item == "MENU_NAV_DOSSIER")
+		if item == "MENU_NAV_CONFIG":
+			button.pressed.connect(_show_message.bind(tr("MENU_CONFIG_MESSAGE")))
 		nav.add_child(button)
 	bar.add_child(nav)
 
 	var terminal := Label.new()
-	terminal.text = "  TERMINAL: ONLINE  "
+	terminal.text = "  " + tr("MENU_TERMINAL_ONLINE") + "  "
 	terminal.add_theme_font_size_override("font_size", 11)
 	terminal.add_theme_color_override("font_color", GOLD_DARK)
 	bar.add_child(terminal)
@@ -172,15 +172,15 @@ func _build_menu() -> VBoxContainer:
 	separator.custom_minimum_size.x = 130
 	menu.add_child(separator)
 
-	var play := _make_menu_button("▶  JUGAR", GOLD, Color("#432c00"))
+	var play := _make_menu_button(tr("MENU_PLAY"), GOLD, Color("#432c00"))
 	play.pressed.connect(_start_game)
 	menu.add_child(play)
 	main_buttons.append(play)
 
 	for item in [
-		["◷  CONTRARRELOJ", GOLD],
-		["⚔  MODO VERSUS", RED],
-		["☷  OPCIONES", MUTED]
+		[tr("MENU_TIMED"), GOLD],
+		[tr("MENU_VERSUS"), RED],
+		[tr("MENU_OPTIONS"), MUTED]
 	]:
 		var button := _make_menu_button(item[0], SURFACE, TEXT)
 		button.add_theme_color_override("font_hover_color", item[1])
@@ -189,7 +189,7 @@ func _build_menu() -> VBoxContainer:
 		main_buttons.append(button)
 
 	status_label = Label.new()
-	status_label.text = "SISTEMA LISTO"
+	status_label.text = tr("MENU_STATUS_READY")
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status_label.add_theme_font_size_override("font_size", 10)
 	status_label.add_theme_color_override("font_color", GOLD_DARK)
@@ -256,12 +256,12 @@ func _stylebox(color: Color, radius: int, border_color: Color) -> StyleBoxFlat:
 	return style
 
 func _start_game() -> void:
-	status_label.text = "ABRIENDO TABLERO..."
+	status_label.text = tr("MENU_OPENING_BOARD")
 	get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
 
 func _show_message(message: String) -> void:
 	if status_label:
-		status_label.text = message + "  |  PROXIMAMENTE"
+		status_label.text = message + "  |  " + tr("MENU_COMING_SOON")
 
 func _animate_main_buttons() -> void:
 	for index in main_buttons.size():
