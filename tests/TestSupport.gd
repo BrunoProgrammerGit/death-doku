@@ -9,7 +9,7 @@ extends RefCounted
 ## deliberate stub literal served by tests/stub_http.py.
 
 const STUB_DEFAULT_BASE := "http://127.0.0.1:18180"
-const FORBIDDEN_TEXT := ["null", "<null>"]
+const FORBIDDEN_TEXT := ["null", "<null>", "NOT_IMPLEMENTED"]
 
 static var checks: int = 0
 static var failures: int = 0
@@ -95,14 +95,38 @@ static func has_forbidden_text(value: String) -> bool:
 
 
 static func collect_texts(node: Node, out: Array[String]) -> void:
+	if node is Control:
+		out.append((node as Control).tooltip_text)
 	if node is Label:
 		out.append((node as Label).text)
+	elif node is OptionButton:
+		out.append((node as OptionButton).text)
+		for index in (node as OptionButton).item_count:
+			out.append((node as OptionButton).get_item_text(index))
 	elif node is Button:
 		out.append((node as Button).text)
-		out.append((node as Button).tooltip_text)
 	elif node is LineEdit:
 		out.append((node as LineEdit).text)
 		out.append((node as LineEdit).placeholder_text)
+	elif node is RichTextLabel:
+		out.append((node as RichTextLabel).text)
+	elif node is TextEdit:
+		out.append((node as TextEdit).text)
+		out.append((node as TextEdit).placeholder_text)
+	elif node is CheckBox:
+		out.append((node as CheckBox).text)
+	elif node is CheckButton:
+		out.append((node as CheckButton).text)
+	elif node is MenuButton:
+		out.append((node as MenuButton).text)
+	elif node is AcceptDialog:
+		out.append((node as AcceptDialog).dialog_text)
+		out.append((node as Window).title)
+	elif node is Window:
+		out.append((node as Window).title)
+	elif node is PopupMenu:
+		for index in (node as PopupMenu).item_count:
+			out.append((node as PopupMenu).get_item_text(index))
 	for child in node.get_children():
 		collect_texts(child, out)
 

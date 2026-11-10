@@ -36,6 +36,7 @@ AUTH_PROFILE_HINT,Necesitamos tu nombre para continuar. Elige también un retrat
 AUTH_PROFILE_NAME_LABEL,Nombre,Name
 AUTH_PROFILE_NAME_PLACEHOLDER,Tu nombre de detective,Your detective name
 AUTH_PROFILE_NAME_REQUIRED,Escribe un nombre para continuar.,Enter a name to continue.
+AUTH_PROFILE_NAME_TOO_LONG,El nombre no puede superar los 100 caracteres.,The name cannot be longer than 100 characters.
 AUTH_PROFILE_TITLE,Completa tu perfil,Complete your profile
 AUTH_REGISTERED_SIGN_IN,Cuenta creada. Inicia sesión para continuar.,Account created. Sign in to continue.
 AUTH_REGISTER_ACTION,Crear cuenta,Create account
@@ -86,6 +87,12 @@ CASES_CATEGORY,Categoría,Category
 CASES_CLASSIC,Clásico,Classic
 CASES_COUNT,casos encontrados,cases found
 CASES_DIFFICULTY,Dificultad,Difficulty
+CASES_ERROR_CONNECTION,No hay conexión con el servidor. Comprueba tu conexión e inténtalo de nuevo.,Could not connect to the server. Check your connection and try again.
+CASES_ERROR_FORBIDDEN,No tienes permiso para consultar estos casos.,You do not have permission to view these cases.
+CASES_ERROR_GENERIC,No se pudieron cargar los casos. Inténtalo de nuevo.,Could not load the cases. Please try again.
+CASES_ERROR_NOT_FOUND,No se encontró la lista de casos solicitada.,The requested case list was not found.
+CASES_ERROR_SERVER,El servidor no pudo cargar los casos. Inténtalo más tarde.,The server could not load the cases. Please try again later.
+CASES_ERROR_UNAUTHORIZED,Inicia sesión para consultar los casos.,Sign in to view the cases.
 CASES_EASY,Fácil,Easy
 CASES_EMPTY,No se encontraron casos.,No cases found.
 CASES_HARD,Difícil,Hard

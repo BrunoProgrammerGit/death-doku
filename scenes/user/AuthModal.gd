@@ -363,7 +363,9 @@ func _save_profile() -> void:
 		_name_input.grab_focus()
 		return
 	if safe_name.length() > PROFILE_NAME_MAX_LENGTH:
-		safe_name = safe_name.left(PROFILE_NAME_MAX_LENGTH)
+		_avatar_status.text = tr("AUTH_PROFILE_NAME_TOO_LONG")
+		_name_input.grab_focus()
+		return
 	var avatar := _selected_avatar_path
 	if avatar.is_empty():
 		avatar = DEFAULT_AVATAR_PATH

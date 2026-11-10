@@ -221,11 +221,10 @@ func _load_profile_data(include_profile: bool = true) -> void:
 func _on_profile_loaded(profile: Dictionary) -> void:
 	var display_name := SafeText.text(profile.get("name"), "")
 	if display_name.is_empty():
-		display_name = SafeText.text(profile.get("username"), "")
-	if display_name.is_empty():
 		display_name = tr("PROFILE_DEFAULT_NAME")
 	_profile_name.text = display_name
 	var avatar_path := SafeText.text(profile.get("avatar"), "")
+	_profile_avatar.texture = DEFAULT_AVATAR
 	if (
 		(
 			avatar_path.begins_with("res://assets/characters/")

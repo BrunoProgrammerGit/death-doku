@@ -2,8 +2,8 @@ extends Node
 
 ## DeathDoku API client.
 ##
-## M3 scope: Keycloak device authorization grant (RFC 8628) + profile.
-## Every other endpoint stays as a stub until its milestone; stubs emit
+## Implemented flows: M3 Keycloak device authorization grant and profile;
+## M4 case library, detail and progressive hints. Remaining milestone stubs emit
 ## feature_unavailable instead of a player-facing error.
 ##
 ## Session rules:
@@ -109,6 +109,9 @@ var _device_code: String = ""
 var _device_expires_at: float = 0.0
 var _device_interval: int = DEVICE_MIN_INTERVAL
 var _device_http: HTTPRequest
+var _case_library_request_id: int = 0
+var _case_detail_request_id: int = 0
+var _case_hint_request_id: int = 0
 
 
 func _ready() -> void:
@@ -144,6 +147,7 @@ func logout() -> void:
 	var refresh_token := _refresh_token
 	var client_id := _client_id_value()
 	var is_dev_session := _dev_session
+	_invalidate_case_requests()
 	cancel_device_login()
 	clear_session()
 	selected_case = {}
@@ -258,23 +262,151 @@ func _fetch_current_user(report_errors: bool) -> Dictionary:
 	return profile
 
 
-# --- Cases, matches, profile statistics (later milestones) --------------------
+# --- Cases -------------------------------------------------------------------
 
 
-func load_case_library(_category: String = "", _difficulty: String = "") -> void:
-	_not_implemented("load_case_library")
+func load_case_library(category: String = "", difficulty: String = "") -> void:
+	_case_library_request_id += 1
+	_load_case_library_async(category, difficulty, _case_library_request_id)
 
 
-func load_case(_case_id: String) -> void:
-	_not_implemented("load_case")
+func _load_case_library_async(category: String, difficulty: String, request_id: int) -> void:
+	var query: Dictionary = {}
+	if not category.is_empty():
+		if category not in ["HOGAR", "OFICINAS", "TRABAJO", "TURISTICO"]:
+			_emit_case_error(400, "BAD_REQUEST")
+			return
+		query["category"] = category
+	if not difficulty.is_empty():
+		if difficulty not in ["EASY", "MEDIUM", "HARD"]:
+			_emit_case_error(400, "BAD_REQUEST")
+			return
+		query["difficulty"] = difficulty
+	var result := await _api_request(
+		HTTPClient.METHOD_GET, "/casos/cases", query, null, "message", "case_library", request_id
+	)
+	if not _is_case_library_request_current(request_id) or bool(result.get("stale", false)):
+		return
+	if _case_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Array:
+		_emit_case_error(502, "INVALID_RESPONSE")
+		return
+	case_library_loaded.emit(payload)
+
+
+func load_case(case_id: String) -> void:
+	_case_detail_request_id += 1
+	_load_case_async(case_id, _case_detail_request_id)
+
+
+func _load_case_async(case_id: String, request_id: int) -> void:
+	var safe_id := case_id.strip_edges()
+	if safe_id.is_empty():
+		_emit_case_error(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_GET,
+		"/casos/cases/" + safe_id.uri_encode(),
+		{},
+		null,
+		"message",
+		"case_detail",
+		request_id
+	)
+	if not _is_case_detail_request_current(request_id) or bool(result.get("stale", false)):
+		return
+	if _case_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Dictionary:
+		_emit_case_error(502, "INVALID_RESPONSE")
+		return
+	var case_data: Dictionary = payload.duplicate(true)
+	# Never let a malformed public response expose private answer data to screens.
+	case_data.erase("solution")
+	case_data.erase("killerId")
+	case_loaded.emit(case_data)
+
+
+func request_case_hint(case_id: String, level: int) -> void:
+	_case_hint_request_id += 1
+	_request_case_hint_async(case_id, level, _case_hint_request_id)
+
+
+func _request_case_hint_async(case_id: String, level: int, request_id: int) -> void:
+	var safe_id := case_id.strip_edges()
+	if safe_id.is_empty() or level < 1:
+		_emit_case_error(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_GET,
+		"/casos/cases/" + safe_id.uri_encode() + "/hints",
+		{"level": level},
+		null,
+		"message",
+		"case_hint",
+		request_id
+	)
+	if not _is_case_hint_request_current(request_id) or bool(result.get("stale", false)):
+		return
+	if _case_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Dictionary:
+		_emit_case_error(502, "INVALID_RESPONSE")
+		return
+	case_hint_received.emit(payload)
+
+
+func _case_request_failed(result: Dictionary) -> bool:
+	if bool(result.get("transport_error", false)):
+		_emit_case_error(0, "CONNECTION_ERROR")
+		return true
+	var status := int(result.get("status", 0))
+	if status < 200 or status >= 300:
+		var message := SafeText.text(result.get("message"), "HTTP_%d" % status)
+		_emit_case_error(status, message)
+		return true
+	return false
+
+
+func _emit_case_error(status: int, message: String) -> void:
+	api_error.emit(status, message)
+
+
+func _is_case_library_request_current(request_id: int) -> bool:
+	return request_id == _case_library_request_id
+
+
+func _is_case_detail_request_current(request_id: int) -> bool:
+	return request_id == _case_detail_request_id
+
+
+func _is_case_hint_request_current(request_id: int) -> bool:
+	return request_id == _case_hint_request_id
+
+
+func _invalidate_case_requests() -> void:
+	_case_library_request_id += 1
+	_case_detail_request_id += 1
+	_case_hint_request_id += 1
+
+
+func _is_case_request_current(scope: String, request_id: int) -> bool:
+	match scope:
+		"case_library":
+			return _is_case_library_request_current(request_id)
+		"case_detail":
+			return _is_case_detail_request_current(request_id)
+		"case_hint":
+			return _is_case_hint_request_current(request_id)
+	return true
 
 
 func validate_case(_case_id: String, _positions: Array) -> void:
 	_not_implemented("validate_case")
-
-
-func request_case_hint(_case_id: String, _level: int) -> void:
-	_not_implemented("request_case_hint")
 
 
 func load_user_stats() -> void:
@@ -668,11 +800,21 @@ func _not_implemented(method_name: String) -> void:
 
 
 func _api_request(
-	method: int, path: String, query: Dictionary, body: Variant, error_key: String
+	method: int,
+	path: String,
+	query: Dictionary,
+	body: Variant,
+	error_key: String,
+	request_scope: String = "",
+	request_id: int = -1
 ) -> Dictionary:
+	if not _is_case_request_current(request_scope, request_id):
+		return {"stale": true}
 	if access_token.is_empty():
 		return _session_required()
 	await _refresh_if_needed()
+	if not _is_case_request_current(request_scope, request_id):
+		return {"stale": true}
 	if access_token.is_empty():
 		return {
 			"status": 401,
@@ -684,15 +826,43 @@ func _api_request(
 
 	var payload := "" if body == null else JSON.stringify(body)
 	var result := await _send(
-		method, _build_url(path, query), payload, error_key, true, "application/json"
+		method,
+		_build_url(path, query),
+		payload,
+		error_key,
+		true,
+		"application/json",
+		request_scope.is_empty()
 	)
-	if int(result.get("status", 0)) == 401 and not _refresh_token.is_empty():
+	if (
+		int(result.get("status", 0)) == 401
+		and not _refresh_token.is_empty()
+		and _is_case_request_current(request_scope, request_id)
+	):
 		if await _refresh_session():
+			if not _is_case_request_current(request_scope, request_id):
+				return {"stale": true}
 			result = await _send(
-				method, _build_url(path, query), payload, error_key, true, "application/json"
+				method,
+				_build_url(path, query),
+				payload,
+				error_key,
+				true,
+				"application/json",
+				request_scope.is_empty()
 			)
-	if int(result.get("status", 0)) == 401:
+	if (
+		int(result.get("status", 0)) == 401
+		and _is_case_request_current(request_scope, request_id)
+	):
 		clear_session()
+	if not _is_case_request_current(request_scope, request_id):
+		return {"stale": true}
+	if not request_scope.is_empty():
+		if bool(result.get("transport_error", false)):
+			_set_offline_mode(true)
+		elif int(result.get("status", 0)) >= 200 and int(result.get("status", 0)) < 300:
+			_set_offline_mode(false)
 	return result
 
 

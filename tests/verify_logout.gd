@@ -17,7 +17,7 @@ var _api
 
 
 func _initialize() -> void:
-	_run()
+	await _run()
 
 
 func _run() -> void:

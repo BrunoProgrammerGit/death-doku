@@ -9,3 +9,4 @@
 # Exported build artifacts (generated, never commit)
 /DeathDoku.*
 /libgdsqlite*.wasm
+/tests/out/

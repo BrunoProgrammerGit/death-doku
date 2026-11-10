@@ -22,10 +22,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import socket
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 DEFAULT_AVATAR = "res://assets/characters/default_character.svg"
 
@@ -89,6 +91,15 @@ DEFAULT_STATE: dict[str, Any] = {
     "last_put": None,
     "logout_requests": 0,
     "last_logout_status": None,
+    "case_list_data": [
+        {"id": "seed-home-1", "title": "Muerte en la cocina", "category": "HOGAR", "difficulty": "EASY", "rows": 3, "columns": 3},
+        {"id": "seed-office-1", "title": "Fraude en la oficina", "category": "OFICINAS", "difficulty": "MEDIUM", "rows": 3, "columns": 3},
+        {"id": "seed-work-1", "title": "Accidente en la obra", "category": "TRABAJO", "difficulty": "HARD", "rows": 3, "columns": 3},
+        {"id": "seed-tourist-1", "title": "Misterio en el museo", "category": "TURISTICO", "difficulty": "MEDIUM", "rows": 3, "columns": 3},
+    ],
+    "case_list_responses": [],
+    "case_detail_response": None,
+    "case_hint_response": None,
 }
 
 STATE: dict[str, Any] = json.loads(json.dumps(DEFAULT_STATE))
@@ -143,25 +154,108 @@ class StubHandler(BaseHTTPRequestHandler):
         return parsed if isinstance(parsed, dict) else {}
 
     def _record(self, body: Any = None) -> None:
+        parsed = urlparse(self.path)
         with STATE_LOCK:
             STATE["requests"].append(
                 {
                     "method": self.command,
-                    "path": urlparse(self.path).path,
+                    "path": parsed.path,
+                    "query": parse_qs(parsed.query),
                     "body": body,
                 }
             )
             STATE["requests"] = STATE["requests"][-50:]
 
+    def _take_case_response(self, key: str, default_data: Any) -> dict[str, Any]:
+        with STATE_LOCK:
+            if key == "case_list_responses":
+                responses = STATE.get(key, [])
+                if responses:
+                    response = responses.pop(0)
+                    if isinstance(response, dict):
+                        result = dict(response)
+                        result.setdefault("data", default_data)
+                        return result
+                    return {"data": default_data}
+                default_data = STATE.get("case_list_data", default_data)
+            else:
+                response = STATE.get(key)
+                if isinstance(response, dict):
+                    result = dict(response)
+                    result.setdefault("data", default_data)
+                    return result
+        return {"data": json.loads(json.dumps(default_data))}
+
+    def _send_case_response(self, response: dict[str, Any]) -> None:
+        delay_ms = max(0, min(5000, int(response.get("delay_ms", 0))))
+        if delay_ms:
+            time.sleep(delay_ms / 1000.0)
+        if bool(response.get("disconnect", False)):
+            self.close_connection = True
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            self.connection.close()
+            return
+        status = int(response.get("status", 200))
+        payload = response.get("data")
+        if status < 200 or status >= 300:
+            if payload is None:
+                payload = {"message": "Respuesta de prueba controlada"}
+        self._send(status, payload)
+
+    def _default_case_detail(self, case_id: str) -> dict[str, Any]:
+        rows, columns = 6, 8
+        return {
+            "id": case_id,
+            "title": "Caso rectangular de prueba",
+            "category": "HOGAR",
+            "difficulty": "EASY",
+            "rows": rows,
+            "columns": columns,
+            "cells": [
+                {"x": x, "y": y, "occupable": True, "type": "ROOM"}
+                for y in range(rows) for x in range(columns)
+            ],
+            "characters": [
+                {"id": "victim-1", "name": "Victima de prueba", "role": "VICTIM"},
+                {"id": "suspect-1", "name": "Sospechoso de prueba", "role": "SUSPECT"},
+            ],
+            "clues": [{"id": "clue-1", "text": "Pista de prueba"}],
+            # Deliberately hostile test payload: the client must never surface these fields.
+            "solution": {"killerId": "private-killer", "positions": []},
+            "killerId": "private-killer",
+        }
+
     # --- routes --------------------------------------------------------------
     def do_GET(self) -> None:
-        path = urlparse(self.path).path
+        parsed = urlparse(self.path)
+        path = parsed.path
+        case_path = path.removeprefix("/casos") if path.startswith("/casos/") else path
         if path == "/__state":
             self._send(200, _state_snapshot())
             return
         if path == "/usuarios/users/me":
             self._record()
             self._send(200, _profile())
+            return
+        if case_path == "/cases":
+            self._record()
+            self._send_case_response(self._take_case_response("case_list_responses", []))
+            return
+        if case_path.startswith("/cases/") and case_path.endswith("/hints"):
+            self._record()
+            self._send_case_response(
+                self._take_case_response("case_hint_response", {"level": 1, "text": "Ayuda de prueba"})
+            )
+            return
+        if case_path.startswith("/cases/"):
+            self._record()
+            case_id = case_path.removeprefix("/cases/")
+            self._send_case_response(
+                self._take_case_response("case_detail_response", self._default_case_detail(case_id))
+            )
             return
         if path == "/verify":
             self._send(200, {"ok": True})
@@ -180,7 +274,10 @@ class StubHandler(BaseHTTPRequestHandler):
             body = self._read_json()
             _record_control = dict(body)
             with STATE_LOCK:
-                for key in ("profile_fixture", "put_status", "logout_status"):
+                for key in (
+                    "profile_fixture", "put_status", "logout_status", "case_list_data",
+                    "case_list_responses", "case_detail_response", "case_hint_response",
+                ):
                     if key in _record_control:
                         STATE[key] = _record_control[key]
             self._send(200, _state_snapshot())

@@ -23,6 +23,7 @@ var _case_list: VBoxContainer
 var _status: Label
 var _auth_modal: Window
 var _tutorial_dialog: AcceptDialog
+var _cases_loading := false
 
 
 func _ready() -> void:
@@ -31,6 +32,7 @@ func _ready() -> void:
 	APIService.auth_logged_out.connect(_on_logged_out)
 	APIService.api_error.connect(_on_api_error)
 	APIService.feature_unavailable.connect(_on_feature_unavailable)
+	_cases_loading = true
 	APIService.load_case_library()
 
 
@@ -147,6 +149,7 @@ func _load_filtered_cases(_selected_index: int = 0) -> void:
 	var category_index := _category_filter.get_selected_id()
 	var difficulty_index := _difficulty_filter.get_selected_id()
 	var difficulty_values := ["", "EASY", "MEDIUM", "HARD"]
+	_cases_loading = true
 	_status.text = tr("CASES_LOADING")
 	APIService.load_case_library(
 		CASE_CATEGORIES[category_index], difficulty_values[difficulty_index]
@@ -154,6 +157,7 @@ func _load_filtered_cases(_selected_index: int = 0) -> void:
 
 
 func _on_cases_loaded(case_summaries: Array) -> void:
+	_cases_loading = false
 	for child in _case_list.get_children():
 		child.queue_free()
 	if case_summaries.is_empty():
@@ -266,10 +270,23 @@ func _on_tutorial_confirmed() -> void:
 		APIService.set_tutorial_completed(true)
 
 
-func _on_api_error(_status_code: int, message: String) -> void:
-	if message.strip_edges() == "NOT_IMPLEMENTED":
+
+func _on_api_error(status_code: int, message: String) -> void:
+	if not _cases_loading or message.strip_edges() == "NOT_IMPLEMENTED":
 		return
-	_status.text = message
+	_cases_loading = false
+	if status_code == 0 or message == "CONNECTION_ERROR":
+		_status.text = tr("CASES_ERROR_CONNECTION")
+	elif status_code == 401:
+		_status.text = tr("CASES_ERROR_UNAUTHORIZED")
+	elif status_code == 403:
+		_status.text = tr("CASES_ERROR_FORBIDDEN")
+	elif status_code == 404:
+		_status.text = tr("CASES_ERROR_NOT_FOUND")
+	elif status_code >= 500:
+		_status.text = tr("CASES_ERROR_SERVER")
+	else:
+		_status.text = tr("CASES_ERROR_GENERIC")
 
 
 ## M2 stubs keep a neutral empty state instead of painting an error.
@@ -280,6 +297,7 @@ func _on_feature_unavailable(feature: String) -> void:
 
 ## A logout empties the library: no case from the previous player stays listed.
 func _on_logged_out() -> void:
+	_cases_loading = false
 	for child in _case_list.get_children():
 		child.queue_free()
 	_status.text = tr("CASES_EMPTY")
