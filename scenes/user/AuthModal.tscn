@@ -5,8 +5,8 @@
 ; └── AuthModal.gd builds:
 ;     ├── Background (ColorRect)
 ;     └── MarginContainer
-;         └── VBoxContainer (title, username, email, password, avatar,
-;             submit button, mode switch, status)
+;         └── VBoxContainer (title, hint, state boxes: initial, waiting
+;             with user_code/URL/open/copy, error with retry, avatar, success)
 
 [ext_resource type="Script" path="res://scenes/user/AuthModal.gd" id="1_auth"]
 

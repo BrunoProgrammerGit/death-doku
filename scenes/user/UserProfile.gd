@@ -4,9 +4,8 @@ const GOLD := Color("#F39C12")
 const MUTED := Color("#D0CFD4")
 const PANEL := Color("#2A2A32")
 const DEFAULT_AVATAR: Texture2D = preload("res://assets/characters/default_character.svg")
+const SafeText := preload("res://core/SafeText.gd")
 
-var _email: LineEdit
-var _password: LineEdit
 var _status: Label
 var _profile_name: Label
 var _profile_avatar: TextureRect
@@ -15,6 +14,7 @@ var _achievements_list: VBoxContainer
 var _ranking_list: VBoxContainer
 var _content_layout: GridContainer
 var _login_panel: PanelContainer
+var _logout_button: Button
 var _auth_modal: Window
 
 
@@ -22,22 +22,29 @@ func _ready() -> void:
 	_build_interface()
 	get_viewport().size_changed.connect(_update_responsive_layout)
 	APIService.auth_login_succeeded.connect(_on_login_succeeded)
+	APIService.auth_logged_out.connect(_on_logged_out)
+	APIService.auth_logout_warning.connect(_on_logout_warning)
 	APIService.profile_loaded.connect(_on_profile_loaded)
 	APIService.profile_stats_loaded.connect(_on_stats_loaded)
 	APIService.achievements_loaded.connect(_on_achievements_loaded)
 	APIService.ranking_loaded.connect(_on_ranking_loaded)
 	APIService.api_error.connect(_on_api_error)
-	if not APIService.access_token.is_empty():
+	APIService.feature_unavailable.connect(_on_feature_unavailable)
+	_update_session_state()
+	if APIService.has_session():
 		_load_profile_data()
 
 
 func _exit_tree() -> void:
 	_disconnect_signal(APIService.auth_login_succeeded, _on_login_succeeded)
+	_disconnect_signal(APIService.auth_logged_out, _on_logged_out)
+	_disconnect_signal(APIService.auth_logout_warning, _on_logout_warning)
 	_disconnect_signal(APIService.profile_loaded, _on_profile_loaded)
 	_disconnect_signal(APIService.profile_stats_loaded, _on_stats_loaded)
 	_disconnect_signal(APIService.achievements_loaded, _on_achievements_loaded)
 	_disconnect_signal(APIService.ranking_loaded, _on_ranking_loaded)
 	_disconnect_signal(APIService.api_error, _on_api_error)
+	_disconnect_signal(APIService.feature_unavailable, _on_feature_unavailable)
 
 
 func _disconnect_signal(source: Signal, callback: Callable) -> void:
@@ -74,6 +81,9 @@ func _build_interface() -> void:
 		func(): get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
 	)
 	header.add_child(back)
+	_logout_button = _button(tr("PROFILE_LOGOUT"))
+	_logout_button.pressed.connect(_logout)
+	header.add_child(_logout_button)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -93,21 +103,11 @@ func _build_interface() -> void:
 	_login_panel.add_child(login_form)
 	var login_title := _section_title(tr("PROFILE_LOGIN"))
 	login_form.add_child(login_title)
-	login_form.add_child(_field_label(tr("PROFILE_EMAIL")))
-	_email = LineEdit.new()
-	_email.placeholder_text = tr("PROFILE_EMAIL")
-	_email.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_EMAIL_ADDRESS
-	login_form.add_child(_email)
-	login_form.add_child(_field_label(tr("PROFILE_PASSWORD")))
-	_password = LineEdit.new()
-	_password.placeholder_text = tr("PROFILE_PASSWORD")
-	_password.secret = true
-	login_form.add_child(_password)
 	var sign_in := _button(tr("PROFILE_SIGN_IN"))
-	sign_in.pressed.connect(_login)
+	sign_in.pressed.connect(_open_login_modal)
 	login_form.add_child(sign_in)
-	var register := _button(tr("AUTH_REGISTER_ACTION"))
-	register.pressed.connect(_open_auth_modal)
+	var register := _button(tr("PROFILE_REGISTER"))
+	register.pressed.connect(_open_register_modal)
 	login_form.add_child(register)
 	_status = _field_label(tr("PROFILE_LOGIN_REQUIRED"))
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -129,6 +129,7 @@ func _build_interface() -> void:
 	profile_box.add_child(_profile_name)
 	profile_box.add_child(_section_title(tr("PROFILE_STATISTICS")))
 	_stats_list = VBoxContainer.new()
+	_stats_list.add_child(_field_label(tr("PROFILE_NO_STATS")))
 	profile_box.add_child(_stats_list)
 
 	var achievements_panel := _panel()
@@ -138,6 +139,7 @@ func _build_interface() -> void:
 	achievements_panel.add_child(achievements_box)
 	achievements_box.add_child(_section_title(tr("PROFILE_ACHIEVEMENTS")))
 	_achievements_list = VBoxContainer.new()
+	_achievements_list.add_child(_field_label(tr("PROFILE_NO_ACHIEVEMENTS")))
 	achievements_box.add_child(_achievements_list)
 
 	var ranking_panel := _panel()
@@ -147,6 +149,7 @@ func _build_interface() -> void:
 	ranking_panel.add_child(ranking_box)
 	ranking_box.add_child(_section_title(tr("PROFILE_RANKING")))
 	_ranking_list = VBoxContainer.new()
+	_ranking_list.add_child(_field_label(tr("PROFILE_NO_RANKING")))
 	ranking_box.add_child(_ranking_list)
 
 	_auth_modal = load("res://scenes/user/AuthModal.tscn").instantiate() as Window
@@ -162,26 +165,67 @@ func _update_responsive_layout() -> void:
 	_login_panel.custom_minimum_size.x = 0 if narrow else 320
 
 
-func _login() -> void:
-	_open_auth_modal()
+func _open_login_modal() -> void:
+	_auth_modal.call("open_modal")
+
+
+func _open_register_modal() -> void:
+	_auth_modal.call("open_register_modal")
+
+
+func _update_session_state() -> void:
+	var signed_in := APIService.has_session()
+	_login_panel.visible = not signed_in
+	_logout_button.visible = signed_in
+	if not signed_in:
+		_profile_name.text = tr("PROFILE_LOGIN_REQUIRED")
+		_status.text = tr("PROFILE_LOGIN_REQUIRED")
+	elif _profile_name.text == tr("PROFILE_LOGIN_REQUIRED"):
+		_profile_name.text = tr("PROFILE_DEFAULT_NAME")
+
+
+func _logout() -> void:
+	APIService.logout()
+
+
+## APIService already dropped the session and the selected case/mode: return to
+## the signed-out view and empty every per-player block.
+func _on_logged_out() -> void:
+	_profile_avatar.texture = DEFAULT_AVATAR
+	_clear_children(_stats_list)
+	_stats_list.add_child(_field_label(tr("PROFILE_NO_STATS")))
+	_clear_children(_achievements_list)
+	_achievements_list.add_child(_field_label(tr("PROFILE_NO_ACHIEVEMENTS")))
+	_clear_children(_ranking_list)
+	_ranking_list.add_child(_field_label(tr("PROFILE_NO_RANKING")))
+	_update_session_state()
+
+
+func _on_logout_warning() -> void:
+	_status.text = tr("AUTH_LOGOUT_WARNING")
 
 
 func _on_login_succeeded(_user: Dictionary) -> void:
-	_password.clear()
-	_status.text = tr("PROFILE_LOGIN_OK")
-	_load_profile_data()
+	_update_session_state()
+	_load_profile_data(false)
 
 
-func _load_profile_data() -> void:
-	APIService.load_current_user()
+func _load_profile_data(include_profile: bool = true) -> void:
+	if include_profile:
+		APIService.load_current_user()
 	APIService.load_user_stats()
 	APIService.load_user_achievements()
 	APIService.load_ranking(10)
 
 
 func _on_profile_loaded(profile: Dictionary) -> void:
-	_profile_name.text = str(profile.get("name", profile.get("username", tr("PROFILE_PLAYER"))))
-	var avatar_path := str(profile.get("avatar", ""))
+	var display_name := SafeText.text(profile.get("name"), "")
+	if display_name.is_empty():
+		display_name = SafeText.text(profile.get("username"), "")
+	if display_name.is_empty():
+		display_name = tr("PROFILE_DEFAULT_NAME")
+	_profile_name.text = display_name
+	var avatar_path := SafeText.text(profile.get("avatar"), "")
 	if (
 		(
 			avatar_path.begins_with("res://assets/characters/")
@@ -197,15 +241,21 @@ func _on_profile_loaded(profile: Dictionary) -> void:
 
 func _on_stats_loaded(stats: Dictionary) -> void:
 	_clear_children(_stats_list)
-	_add_stat(tr("PROFILE_CASES_SOLVED"), stats.get("solvedCases", 0))
-	_add_stat(tr("PROFILE_TOTAL_TIME"), _format_seconds(int(stats.get("totalTime", 0))))
-	_add_stat(tr("PROFILE_STREAK"), stats.get("streak", 0))
-	_add_stat(tr("PROFILE_EXPERIENCE"), stats.get("experience", 0))
+	_add_stat(tr("PROFILE_CASES_SOLVED"), SafeText.integer(stats.get("solvedCases"), 0))
+	_add_stat(
+		tr("PROFILE_TOTAL_TIME"),
+		_format_seconds(SafeText.integer(stats.get("totalTime"), 0))
+	)
+	_add_stat(tr("PROFILE_STREAK"), SafeText.integer(stats.get("streak"), 0))
+	_add_stat(tr("PROFILE_EXPERIENCE"), SafeText.integer(stats.get("experience"), 0))
 	var best_times: Variant = stats.get("bestTimes", {})
 	if best_times is Dictionary:
 		for difficulty: Variant in best_times:
 			_add_stat(
-				"%s · %s" % [tr("PROFILE_BEST_TIME"), _localized_difficulty(str(difficulty))],
+				"%s · %s" % [
+					tr("PROFILE_BEST_TIME"),
+					_localized_difficulty(SafeText.text(difficulty, ""))
+				],
 				best_times[difficulty]
 			)
 	elif best_times is Array:
@@ -216,11 +266,9 @@ func _on_stats_loaded(stats: Dictionary) -> void:
 						"%s · %s"
 						% [
 							tr("PROFILE_BEST_TIME"),
-							str(
-								entry.get(
-									"caseTitle",
-									_localized_difficulty(str(entry.get("difficulty", "")))
-								)
+							SafeText.text(
+								entry.get("caseTitle"),
+								_localized_difficulty(SafeText.text(entry.get("difficulty"), ""))
 							)
 						]
 					),
@@ -236,11 +284,14 @@ func _on_achievements_loaded(achievements: Array) -> void:
 	for achievement: Variant in achievements:
 		if not achievement is Dictionary:
 			continue
-		var title := str(
-			achievement.get("title", achievement.get("name", tr("PROFILE_ACHIEVEMENT")))
-		)
-		var description := str(achievement.get("description", ""))
-		var label := _field_label("★ %s\n%s" % [title, description])
+		var title := SafeText.text(achievement.get("title"), "")
+		if title.is_empty():
+			title = SafeText.text(achievement.get("name"), tr("PROFILE_ACHIEVEMENT"))
+		var description := SafeText.text(achievement.get("description"), "")
+		var label_text := "★ %s" % title
+		if not description.is_empty():
+			label_text = "★ %s\n%s" % [title, description]
+		var label := _field_label(label_text)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_achievements_list.add_child(label)
 
@@ -254,21 +305,38 @@ func _on_ranking_loaded(entries: Array) -> void:
 		var entry: Variant = entries[index]
 		if not entry is Dictionary:
 			continue
-		var username := str(entry.get("username", entry.get("name", tr("PROFILE_PLAYER"))))
-		var experience := int(entry.get("experience", entry.get("xp", 0)))
+		var username := SafeText.text(entry.get("username"), "")
+		if username.is_empty():
+			username = SafeText.text(entry.get("name"), tr("PROFILE_DEFAULT_NAME"))
+		var experience := SafeText.integer(entry.get("experience"), SafeText.integer(entry.get("xp"), 0))
 		_ranking_list.add_child(_field_label("%d. %s — %d XP" % [index + 1, username, experience]))
 
 
-func _open_auth_modal() -> void:
-	_auth_modal.call("open_register_modal")
+func _on_api_error(status_code: int, message: String) -> void:
+	if message.strip_edges() == "NOT_IMPLEMENTED":
+		return
+	if status_code == 401:
+		_update_session_state()
+	if _login_panel.visible:
+		_status.text = message
 
 
-func _on_api_error(_status_code: int, message: String) -> void:
-	_status.text = message
+## M2 stubs keep a neutral empty state instead of painting an error.
+func _on_feature_unavailable(feature: String) -> void:
+	match feature:
+		"load_user_stats":
+			_clear_children(_stats_list)
+			_stats_list.add_child(_field_label(tr("PROFILE_NO_STATS")))
+		"load_user_achievements":
+			_clear_children(_achievements_list)
+			_achievements_list.add_child(_field_label(tr("PROFILE_NO_ACHIEVEMENTS")))
+		"load_ranking":
+			_clear_children(_ranking_list)
+			_ranking_list.add_child(_field_label(tr("PROFILE_NO_RANKING")))
 
 
 func _add_stat(label_text: String, value: Variant) -> void:
-	_stats_list.add_child(_field_label("%s: %s" % [label_text, str(value)]))
+	_stats_list.add_child(_field_label("%s: %s" % [label_text, SafeText.display(value, "—")]))
 
 
 func _format_seconds(total_seconds: int) -> String:
@@ -286,7 +354,9 @@ func _localized_difficulty(raw_difficulty: String) -> String:
 			return tr("CASES_MEDIUM")
 		"HARD", "DIFICIL", "DIFÍCIL":
 			return tr("CASES_HARD")
-	return raw_difficulty
+	if raw_difficulty.strip_edges().is_empty():
+		return tr("CASES_ANY_DIFFICULTY")
+	return raw_difficulty.strip_edges()
 
 
 func _clear_children(container: VBoxContainer) -> void:

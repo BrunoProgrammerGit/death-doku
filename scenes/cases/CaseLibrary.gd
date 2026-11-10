@@ -3,6 +3,7 @@ extends Control
 const GOLD := Color("#F39C12")
 const MUTED := Color("#D0CFD4")
 const PANEL := Color("#2A2A32")
+const SafeText := preload("res://core/SafeText.gd")
 const CASE_CATEGORIES := ["", "HOGAR", "OFICINAS", "TRABAJO", "TURISTICO"]
 const CASE_CATEGORY_KEYS := [
 	"CASES_ALL_CATEGORIES", "CASES_HOME", "CASES_OFFICES", "CASES_WORK", "CASES_TOURIST"
@@ -27,15 +28,21 @@ var _tutorial_dialog: AcceptDialog
 func _ready() -> void:
 	_build_interface()
 	APIService.case_library_loaded.connect(_on_cases_loaded)
+	APIService.auth_logged_out.connect(_on_logged_out)
 	APIService.api_error.connect(_on_api_error)
+	APIService.feature_unavailable.connect(_on_feature_unavailable)
 	APIService.load_case_library()
 
 
 func _exit_tree() -> void:
 	if APIService.case_library_loaded.is_connected(_on_cases_loaded):
 		APIService.case_library_loaded.disconnect(_on_cases_loaded)
+	if APIService.auth_logged_out.is_connected(_on_logged_out):
+		APIService.auth_logged_out.disconnect(_on_logged_out)
 	if APIService.api_error.is_connected(_on_api_error):
 		APIService.api_error.disconnect(_on_api_error)
+	if APIService.feature_unavailable.is_connected(_on_feature_unavailable):
+		APIService.feature_unavailable.disconnect(_on_feature_unavailable)
 
 
 func _build_interface() -> void:
@@ -176,7 +183,7 @@ func _case_row(summary: Dictionary) -> Control:
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	details.add_theme_constant_override("separation", 3)
 	content.add_child(details)
-	var title := _label(str(summary.get("title", tr("CASES_UNTITLED"))))
+	var title := _label(SafeText.text(summary.get("title"), tr("CASES_UNTITLED")))
 	title.add_theme_font_size_override("font_size", 16)
 	title.add_theme_color_override("font_color", Color("#F2F0EA"))
 	details.add_child(title)
@@ -184,15 +191,15 @@ func _case_row(summary: Dictionary) -> Control:
 		(
 			"%s   ·   %d × %d"
 			% [
-				_category_label(str(summary.get("category", ""))),
-				int(summary.get("rows", 0)),
-				int(summary.get("columns", 0))
+				_category_label(SafeText.text(summary.get("category"), "")),
+				SafeText.integer(summary.get("rows"), 0),
+				SafeText.integer(summary.get("columns"), 0)
 			]
 		)
 	)
 	metadata.add_theme_font_size_override("font_size", 12)
 	details.add_child(metadata)
-	content.add_child(_difficulty_badge(str(summary.get("difficulty", ""))))
+	content.add_child(_difficulty_badge(SafeText.text(summary.get("difficulty"), "")))
 	var open_button := _button(tr("CASES_OPEN"))
 	open_button.pressed.connect(_open_case.bind(summary))
 	open_button.custom_minimum_size = Vector2(116, 42)
@@ -260,7 +267,22 @@ func _on_tutorial_confirmed() -> void:
 
 
 func _on_api_error(_status_code: int, message: String) -> void:
+	if message.strip_edges() == "NOT_IMPLEMENTED":
+		return
 	_status.text = message
+
+
+## M2 stubs keep a neutral empty state instead of painting an error.
+func _on_feature_unavailable(feature: String) -> void:
+	if feature == "load_case_library":
+		_status.text = tr("CASES_EMPTY")
+
+
+## A logout empties the library: no case from the previous player stays listed.
+func _on_logged_out() -> void:
+	for child in _case_list.get_children():
+		child.queue_free()
+	_status.text = tr("CASES_EMPTY")
 
 
 func _category_label(category: String) -> String:

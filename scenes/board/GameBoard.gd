@@ -18,6 +18,7 @@ const CATEGORY_TINTS := {
 }
 const CHARACTER_CARD_SCENE: PackedScene = preload("res://scenes/board/CharacterCard.tscn")
 const VISUAL_CATALOG := preload("res://data/case_visual_catalog.gd")
+const SafeText := preload("res://core/SafeText.gd")
 
 var case_data: Dictionary = {}
 var cells: Array[DeathDokuBoardCell] = []
@@ -41,6 +42,8 @@ var _poll_elapsed: float = 0.0
 var _result_open: bool = false
 var _result_dialog_shown: bool = false
 var _request_started: bool = false
+## Set on auth_logged_out: stops timers/polling and blocks every server send.
+var _session_ended: bool = false
 var _layout_initialized: bool = false
 var _case_title: Label
 var _status: Label
@@ -66,12 +69,14 @@ func _ready() -> void:
 	if case_data.is_empty() or not case_data.has("id"):
 		_status.text = tr("BOARD_SELECT_CASE")
 		return
-	_case_title.text = str(case_data.get("title", case_data.get("name", tr("BOARD_TITLE"))))
-	time_limit_seconds = int(
-		case_data.get("timeLimitSeconds", case_data.get("time_limit_seconds", 600))
+	_case_title.text = SafeText.text(case_data.get("title"), tr("BOARD_TITLE"))
+	if _case_title.text == tr("BOARD_TITLE"):
+		_case_title.text = SafeText.text(case_data.get("name"), tr("BOARD_TITLE"))
+	time_limit_seconds = SafeText.integer(
+		case_data.get("timeLimitSeconds"), SafeText.integer(case_data.get("time_limit_seconds"), 600)
 	)
 	_status.text = tr("BOARD_LOADING_CASE")
-	APIService.load_case(str(case_data["id"]))
+	APIService.load_case(SafeText.text(case_data.get("id"), ""))
 
 
 func _exit_tree() -> void:
@@ -79,7 +84,7 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
-	if case_data.is_empty() or _result_open:
+	if _session_ended or case_data.is_empty() or _result_open:
 		return
 	if APIService.selected_mode != "timed" or _timed_match_started:
 		_elapsed_remainder += delta
@@ -262,6 +267,8 @@ func _connect_api_signals() -> void:
 	APIService.versus_progress_received.connect(_on_versus_progress_received)
 	APIService.versus_result_received.connect(_on_versus_result_received)
 	APIService.api_error.connect(_on_api_error)
+	APIService.feature_unavailable.connect(_on_feature_unavailable)
+	APIService.auth_logged_out.connect(_on_logged_out)
 
 
 func _disconnect_api_signals() -> void:
@@ -276,6 +283,8 @@ func _disconnect_api_signals() -> void:
 	_disconnect_signal(APIService.versus_progress_received, _on_versus_progress_received)
 	_disconnect_signal(APIService.versus_result_received, _on_versus_result_received)
 	_disconnect_signal(APIService.api_error, _on_api_error)
+	_disconnect_signal(APIService.feature_unavailable, _on_feature_unavailable)
+	_disconnect_signal(APIService.auth_logged_out, _on_logged_out)
 
 
 func _disconnect_signal(source: Signal, callback: Callable) -> void:
@@ -298,7 +307,9 @@ func _update_responsive_layout() -> void:
 
 
 func _on_case_loaded(dto: Dictionary) -> void:
-	if str(dto.get("id", "")) != str(case_data.get("id", "")):
+	if _session_ended:
+		return
+	if SafeText.text(dto.get("id"), "") != SafeText.text(case_data.get("id"), ""):
 		return
 	if not _validate_case_dto(dto):
 		_status.text = tr("BOARD_CASE_INVALID")
@@ -306,15 +317,15 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		return
 	case_data = dto
 	APIService.selected_case = dto
-	_case_title.text = str(dto.get("title", tr("BOARD_TITLE")))
+	_case_title.text = SafeText.text(dto.get("title"), tr("BOARD_TITLE"))
 	var case_visuals: Variant = dto.get("visuals", {})
 	var background_id := ""
 	if case_visuals is Dictionary:
-		background_id = str(case_visuals.get("backgroundId", ""))
-		_default_floor_id = str(case_visuals.get("floorId", ""))
+		background_id = SafeText.text(case_visuals.get("backgroundId"), "")
+		_default_floor_id = SafeText.text(case_visuals.get("floorId"), "")
 	else:
 		_default_floor_id = ""
-	_apply_category_background(str(dto.get("category", "")), background_id)
+	_apply_category_background(SafeText.text(dto.get("category"), ""), background_id)
 	_build_case_grid(dto)
 	_build_character_cards(dto.get("characters", []))
 	_build_clues(dto.get("clues", []))
@@ -326,7 +337,7 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		APIService.selected_mode = "classic"
 		_status.text = tr("OFFLINE_VERSUS_UNAVAILABLE")
 	elif APIService.selected_mode == "timed":
-		APIService.start_timed_match(str(dto["id"]), time_limit_seconds)
+		APIService.start_timed_match(SafeText.text(dto.get("id"), ""), time_limit_seconds)
 	elif APIService.selected_mode == "versus":
 		_progress_label.visible = true
 		_opponent_progress.visible = true
@@ -341,28 +352,33 @@ func _build_case_grid(dto: Dictionary) -> void:
 		child.queue_free()
 	cells.clear()
 	positions.clear()
-	var rows := maxi(1, int(dto.get("rows", 9)))
-	var columns := maxi(1, int(dto.get("columns", 9)))
+	var rows := maxi(1, SafeText.integer(dto.get("rows"), 9))
+	var columns := maxi(1, SafeText.integer(dto.get("columns"), 9))
 	_grid.columns = columns
 	_board_aspect.ratio = float(columns) / float(rows)
 	var cells_by_coordinate: Dictionary = {}
 	for cell_data: Variant in dto.get("cells", []):
+		if not cell_data is Dictionary:
+			continue
 		var key := _coordinate_key(
-			int(cell_data["x"]) - _api_x_offset, int(cell_data["y"]) - _api_y_offset
+			SafeText.integer(cell_data.get("x"), 0) - _api_x_offset,
+			SafeText.integer(cell_data.get("y"), 0) - _api_y_offset
 		)
 		cells_by_coordinate[key] = cell_data
 	for y in range(rows):
 		for x in range(columns):
 			var key := _coordinate_key(x, y)
+			if not cells_by_coordinate.has(key):
+				continue
 			var cell_dto: Dictionary = cells_by_coordinate[key]
-			var occupable: bool = cell_dto["occupable"]
+			var occupable: bool = bool(cell_dto.get("occupable", false))
 			var cell := DeathDokuBoardCell.new()
 			cell.board = self
 			var visual_data: Variant = cell_dto.get("visual", {})
 			var visual: Dictionary = visual_data.duplicate() if visual_data is Dictionary else {}
 			if not visual.has("floorId"):
 				visual["floorId"] = _default_floor_id
-			cell.configure(x, y, occupable, str(cell_dto.get("name", "")), visual)
+			cell.configure(x, y, occupable, SafeText.text(cell_dto.get("name"), ""), visual)
 			cell.custom_minimum_size = Vector2(32, 32)
 			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -447,8 +463,8 @@ func _validate_case_characters(character_dtos: Array) -> bool:
 	for character_dto: Variant in character_dtos:
 		if not character_dto is Dictionary:
 			return false
-		var character_id := str(character_dto.get("id", "")).strip_edges()
-		if character_id.is_empty() or str(character_dto.get("name", "")).strip_edges().is_empty():
+		var character_id := SafeText.text(character_dto.get("id"), "")
+		if character_id.is_empty() or SafeText.text(character_dto.get("name"), "").is_empty():
 			return false
 		if character_ids.has(character_id):
 			return false
@@ -491,8 +507,11 @@ func _build_clues(clue_dtos: Variant) -> void:
 		return
 	for clue_dto: Variant in clue_dtos:
 		if clue_dto is Dictionary:
+			var clue_text := SafeText.text(clue_dto.get("text"), "")
+			if clue_text.is_empty():
+				continue
 			var clue_label := Label.new()
-			clue_label.text = "• " + str(clue_dto.get("text", ""))
+			clue_label.text = "• " + clue_text
 			clue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			_clues.add_child(clue_label)
 
@@ -504,7 +523,7 @@ func assign_character(
 		if note_mode:
 			_status.text = tr("BOARD_DISABLE_NOTES_FOR_DROP")
 		return
-	var dragged_character_id := str(character.get("id", ""))
+	var dragged_character_id := SafeText.text(character.get("id"), "")
 	if dragged_character_id.is_empty():
 		_status.text = tr("BOARD_CHARACTER_ID_MISSING")
 		return
@@ -512,13 +531,13 @@ func assign_character(
 		if existing_cell != cell and existing_cell.character_id == dragged_character_id:
 			existing_cell.clear_character()
 			_remove_position(existing_cell.cell_x, existing_cell.cell_y)
-	var character_name := str(character.get("name", ""))
+	var character_name := SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN"))
 	var character_portrait := (
 		portrait
 		if portrait != null
 		else DeathDokuCharacterCard.portrait_for(
 			dragged_character_id,
-			str(character.get("texturePath", character.get("texture_path", "")))
+			SafeText.text(character.get("texturePath"), SafeText.text(character.get("texture_path"), ""))
 		)
 	)
 	cell.set_character(dragged_character_id, character_name, character_portrait)
@@ -557,7 +576,7 @@ func _remove_position(x: int, y: int) -> void:
 
 
 func _validate_solution() -> void:
-	if case_data.is_empty() or _request_started:
+	if _session_ended or case_data.is_empty() or _request_started:
 		return
 	_request_started = true
 	_status.text = tr("BOARD_CHECKING")
@@ -568,10 +587,12 @@ func _validate_solution() -> void:
 			return
 		APIService.submit_versus_solution(versus_match_id, _solution_payload())
 	else:
-		APIService.validate_case(str(case_data.get("id", "")), _positions_for_api())
+		APIService.validate_case(SafeText.text(case_data.get("id"), ""), _positions_for_api())
 
 
 func _on_case_validated(result: Dictionary) -> void:
+	if _session_ended:
+		return
 	_request_started = false
 	if bool(result.get("valid", false)) and bool(result.get("killerFound", false)):
 		if APIService.selected_mode == "timed":
@@ -585,8 +606,8 @@ func _on_case_validated(result: Dictionary) -> void:
 			"%s (%d/%d)"
 			% [
 				tr("BOARD_NOT_SOLVED"),
-				int(result.get("correctCount", 0)),
-				int(result.get("total", positions.size()))
+				SafeText.integer(result.get("correctCount"), 0),
+				SafeText.integer(result.get("total"), positions.size())
 			]
 		)
 		for cell in cells:
@@ -595,14 +616,16 @@ func _on_case_validated(result: Dictionary) -> void:
 
 
 func _request_hint() -> void:
-	if case_data.is_empty():
+	if _session_ended or case_data.is_empty():
 		return
-	APIService.request_case_hint(str(case_data.get("id", "")), hint_level)
+	APIService.request_case_hint(SafeText.text(case_data.get("id"), ""), hint_level)
 	hint_level += 1
 
 
 func _on_hint_received(hint: Dictionary) -> void:
-	_status.text = str(hint.get("text", tr("BOARD_HINT_READY")))
+	if _session_ended:
+		return
+	_status.text = SafeText.text(hint.get("text"), tr("BOARD_HINT_READY"))
 	UIManager.show_toast(tr("BOARD_HINT_READY"), "hint")
 
 
@@ -621,13 +644,15 @@ func _apply_category_background(category: String, background_id: String = "") ->
 
 
 func _on_timed_match_created(match_data: Dictionary) -> void:
-	timed_match_id = str(match_data.get("matchId", ""))
+	if _session_ended:
+		return
+	timed_match_id = SafeText.text(match_data.get("matchId"), "")
 	if timed_match_id.is_empty():
 		APIService.api_error.emit(0, "La partida contrarreloj no devolvió matchId.")
 		return
 	_timed_match_started = true
-	var started_at := str(match_data.get("startedAt", ""))
-	var deadline := str(match_data.get("deadline", ""))
+	var started_at := SafeText.text(match_data.get("startedAt"), "")
+	var deadline := SafeText.text(match_data.get("deadline"), "")
 	if not started_at.is_empty() and not deadline.is_empty():
 		var started_unix := Time.get_unix_time_from_datetime_string(started_at)
 		_timed_deadline_unix = Time.get_unix_time_from_datetime_string(deadline)
@@ -637,6 +662,8 @@ func _on_timed_match_created(match_data: Dictionary) -> void:
 
 
 func _finish_timed_match(won: bool) -> void:
+	if _session_ended:
+		return
 	if APIService.offline_mode:
 		_show_result(won, {"timeSeconds": elapsed_seconds, "bonus": 0, "xpDelta": 0})
 		return
@@ -648,28 +675,35 @@ func _finish_timed_match(won: bool) -> void:
 
 
 func _on_timed_match_finished(result: Dictionary) -> void:
+	if _session_ended:
+		return
 	_show_result(bool(result.get("won", false)), result)
 
 
 func _on_open_matches_loaded(matches: Array) -> void:
+	if _session_ended:
+		return
 	var own_match_is_waiting := false
 	for match_dto: Variant in matches:
 		if not match_dto is Dictionary:
 			continue
-		var candidate_id := str(match_dto.get("matchId", ""))
-		var candidate_case_id := str(match_dto.get("caseId", ""))
+		var candidate_id := SafeText.text(match_dto.get("matchId"), "")
+		var candidate_case_id := SafeText.text(match_dto.get("caseId"), "")
 		if candidate_id == versus_match_id and not candidate_id.is_empty():
 			own_match_is_waiting = true
 			continue
 		if candidate_id.is_empty():
 			continue
-		if not candidate_case_id.is_empty() and candidate_case_id != str(case_data.get("id", "")):
+		if (
+			not candidate_case_id.is_empty()
+			and candidate_case_id != SafeText.text(case_data.get("id"), "")
+		):
 			continue
 		APIService.join_versus_match(candidate_id)
 		_status.text = tr("BOARD_JOINING_MATCH")
 		return
 	if versus_match_id.is_empty():
-		APIService.create_versus_match(str(case_data.get("id", "")))
+		APIService.create_versus_match(SafeText.text(case_data.get("id"), ""))
 		_status.text = tr("BOARD_CREATING_MATCH")
 	elif _versus_waiting:
 		if own_match_is_waiting:
@@ -681,8 +715,10 @@ func _on_open_matches_loaded(matches: Array) -> void:
 
 
 func _on_versus_match_ready(match_data: Dictionary) -> void:
-	versus_match_id = str(match_data.get("matchId", versus_match_id))
-	_versus_waiting = str(match_data.get("status", "")).to_upper() == "WAITING"
+	if _session_ended:
+		return
+	versus_match_id = SafeText.text(match_data.get("matchId"), versus_match_id)
+	_versus_waiting = SafeText.text(match_data.get("status"), "").to_upper() == "WAITING"
 	if _versus_waiting:
 		_status.text = tr("BOARD_WAITING_FOR_OPPONENT")
 	else:
@@ -691,7 +727,7 @@ func _on_versus_match_ready(match_data: Dictionary) -> void:
 
 
 func _send_versus_progress() -> void:
-	if APIService.selected_mode != "versus" or versus_match_id.is_empty():
+	if _session_ended or APIService.selected_mode != "versus" or versus_match_id.is_empty():
 		return
 	var occupable_cells := 0
 	for cell in cells:
@@ -702,20 +738,32 @@ func _send_versus_progress() -> void:
 
 
 func _on_versus_progress_received(progress: Dictionary) -> void:
-	_opponent_progress.value = clampf(float(progress.get("rival", 0.0)), 0.0, 1.0)
+	if _session_ended:
+		return
+	_opponent_progress.value = clampf(SafeText.number(progress.get("rival"), 0.0), 0.0, 1.0)
 	_progress_label.text = (
 		"%s: %d%%" % [tr("BOARD_RIVAL_PROGRESS"), roundi(_opponent_progress.value * 100.0)]
 	)
-	if float(progress.get("me", 0.0)) > 0.0:
-		_status.text = "%s: %d%%" % [tr("BOARD_MY_PROGRESS"), roundi(float(progress["me"]) * 100.0)]
+	if SafeText.number(progress.get("me"), 0.0) > 0.0:
+		_status.text = (
+			"%s: %d%%"
+			% [tr("BOARD_MY_PROGRESS"), roundi(SafeText.number(progress.get("me"), 0.0) * 100.0)]
+		)
 
 
 func _on_versus_result_received(result: Dictionary) -> void:
+	if _session_ended:
+		return
 	_request_started = false
-	_show_result(str(result.get("winnerId", "")) == str(result.get("userId", "")), result)
+	_show_result(
+		SafeText.text(result.get("winnerId"), "") == SafeText.text(result.get("userId"), ""),
+		result
+	)
 
 
 func _on_api_error(status_code: int, message: String) -> void:
+	if message.strip_edges() == "NOT_IMPLEMENTED":
+		return
 	_request_started = false
 	_status.text = message
 	if status_code == 401:
@@ -724,12 +772,36 @@ func _on_api_error(status_code: int, message: String) -> void:
 		_show_result(false, {"timeSeconds": elapsed_seconds, "xpDelta": 0})
 
 
+## M2 stubs keep a neutral state instead of painting an error.
+func _on_feature_unavailable(_feature: String) -> void:
+	_request_started = false
+	if is_instance_valid(_status):
+		_status.text = tr("UI_NOT_AVAILABLE")
+
+
+## Logout: freeze timers and polling, forget the local match and never send
+## another request for the previous player. The case stays visible.
+func _on_logged_out() -> void:
+	_session_ended = true
+	_request_started = false
+	_versus_waiting = false
+	_poll_elapsed = 0.0
+	timed_match_id = ""
+	versus_match_id = ""
+	_timed_match_started = false
+	_opponent_progress.value = 0.0
+	_opponent_progress.visible = false
+	_progress_label.visible = false
+	if is_instance_valid(_status):
+		_status.text = tr("ERROR_SESSION_EXPIRED")
+
+
 func _show_result(won: bool, result: Dictionary) -> void:
 	if _result_dialog_shown:
 		return
 	_result_open = true
 	_result_dialog_shown = true
-	var winner_id := str(result.get("winnerId", ""))
+	var winner_id := SafeText.text(result.get("winnerId"), "")
 	if not winner_id.is_empty() and not APIService.current_user_id.is_empty():
 		won = winner_id == APIService.current_user_id
 	var dialog := AcceptDialog.new()
@@ -739,9 +811,9 @@ func _show_result(won: bool, result: Dictionary) -> void:
 		% [
 			tr("BOARD_RESULT_WIN") if won else tr("BOARD_RESULT_LOSS"),
 			tr("BOARD_TIME"),
-			int(result.get("timeSeconds", elapsed_seconds)),
+			SafeText.integer(result.get("timeSeconds"), elapsed_seconds),
 			tr("BOARD_XP_BONUS"),
-			int(result.get("xpDelta", result.get("bonus", 0)))
+			SafeText.integer(result.get("xpDelta"), SafeText.integer(result.get("bonus"), 0))
 		]
 	)
 	add_child(dialog)

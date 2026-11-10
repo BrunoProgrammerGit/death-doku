@@ -50,6 +50,116 @@ static func client_id() -> String:
 	return _text("client_id", SETTING_CLIENT_ID, ENV_CLIENT_ID)
 
 
+## Keycloak endpoints. The realm in the path must be the same realm used for the
+## client id; Keycloak documents them in the Server Administration Guide
+## (device authorization grant, token endpoint and OIDC logout).
+static func device_auth_url() -> String:
+	return "%s/realms/%s/protocol/openid-connect/auth/device" % [keycloak_base(), realm()]
+
+
+static func token_url() -> String:
+	return "%s/realms/%s/protocol/openid-connect/token" % [keycloak_base(), realm()]
+
+
+static func logout_url() -> String:
+	return "%s/realms/%s/protocol/openid-connect/logout" % [keycloak_base(), realm()]
+
+
+## Guard for Keycloak URLs this client may use (OS.shell_open() on the device
+## verification page and the OIDC logout endpoint): the host must match the
+## configured Keycloak host. Loopback aliases are treated as equivalent because
+## Keycloak announces its public hostname (`localhost`) while the development
+## base uses `127.0.0.1`.
+##
+## Scheme rule: loopback hosts may use http for local development; every other
+## host must use https, so a misconfigured or spoofed non-loopback URL is never
+## used.
+static func is_allowed_keycloak_url(raw_url: String) -> bool:
+	var parts := _url_parts(raw_url)
+	if parts.is_empty():
+		return false
+	var scheme := str(parts.get("scheme", ""))
+	if scheme != "http" and scheme != "https":
+		return false
+	var base_parts := _url_parts(keycloak_base())
+	if base_parts.is_empty():
+		return false
+	var host := str(parts.get("host", ""))
+	var expected_host := str(base_parts.get("host", ""))
+	var same_host := host == expected_host
+	var loopback_pair := _is_loopback_host(host) and _is_loopback_host(expected_host)
+	if not same_host and not loopback_pair:
+		return false
+	return scheme == "https" or _is_loopback_host(host)
+
+
+static func is_allowed_verification_url(raw_url: String) -> bool:
+	return is_allowed_keycloak_url(raw_url)
+
+
+## The logout endpoint is derived from the configured base, so this rejects an
+## http base pointing to a non-loopback host before any token is sent.
+static func is_allowed_logout_url(raw_url: String) -> bool:
+	return is_allowed_keycloak_url(raw_url)
+
+
+static func _is_loopback_host(host: String) -> bool:
+	return host == "localhost" or host == "127.0.0.1" or host == "::1"
+
+
+## Minimal URL splitter: scheme, host and port. Returns {} for anything that
+## contains whitespace/control characters or does not look like scheme://host.
+static func _url_parts(raw_url: String) -> Dictionary:
+	var url := raw_url.strip_edges()
+	if url.is_empty():
+		return {}
+	for index in url.length():
+		var code := url.unicode_at(index)
+		if code <= 32 or code == 92 or code == 127:
+			return {}
+	var scheme_end := url.find("://")
+	if scheme_end <= 0:
+		return {}
+	var scheme := url.substr(0, scheme_end).to_lower()
+	for index in scheme.length():
+		var code := scheme.unicode_at(index)
+		var is_alpha := code >= 97 and code <= 122
+		var is_digit := code >= 48 and code <= 57
+		if not (is_alpha or is_digit or code == 43 or code == 45 or code == 46):
+			return {}
+	var rest := url.substr(scheme_end + 3)
+	var authority_end := rest.length()
+	for separator in ["/", "?", "#"]:
+		var position := rest.find(separator)
+		if position >= 0 and position < authority_end:
+			authority_end = position
+	var authority := rest.substr(0, authority_end)
+	var at := authority.rfind("@")
+	if at >= 0:
+		authority = authority.substr(at + 1)
+	if authority.is_empty():
+		return {}
+	var host := authority
+	var port := ""
+	if host.begins_with("["):
+		var close := host.find("]")
+		if close < 0:
+			return {}
+		port = host.substr(close + 1)
+		host = host.substr(1, close - 1)
+		port = port.substr(1) if port.begins_with(":") else ""
+	elif host.contains(":"):
+		var colon := host.rfind(":")
+		port = host.substr(colon + 1)
+		host = host.substr(0, colon)
+	host = host.to_lower()
+	if host.is_empty():
+		return {}
+	if not port.is_empty() and not port.is_valid_int():
+		return {}
+	return {"scheme": scheme, "host": host, "port": port}
+
+
 static func http_timeout() -> float:
 	var value := _number("timeout_seconds", SETTING_TIMEOUT, ENV_TIMEOUT, DEFAULT_TIMEOUT_SECONDS)
 	return value if value > 0.0 else DEFAULT_TIMEOUT_SECONDS

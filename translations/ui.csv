@@ -1,8 +1,42 @@
 keys,es,en
 AUTH_AVATAR_OPTIONAL,Elige un retrato (opcional),Choose a portrait (optional)
 AUTH_AVATAR_PREVIEW,Seleccionar este avatar,Select this avatar
+AUTH_AVATAR_REQUIRED,Elige un retrato primero.,Choose a portrait first.
+AUTH_AVATAR_SAVE,Guardar,Save
+AUTH_AVATAR_SKIP,Ahora no,Not now
+AUTH_DEVICE_CANCEL,Cancelar,Cancel
+AUTH_DEVICE_CODE_LABEL,Escribe este código en la página,Enter this code on the page
+AUTH_DEVICE_CONNECTION,No pudimos conectar con el servidor de identidad.,We could not reach the identity server.
+AUTH_DEVICE_CONNECTING,Conectando con el servidor de identidad...,Connecting to the identity server...
+AUTH_DEVICE_CONTINUE,Continuar,Continue
+AUTH_DEVICE_COPIED,Código copiado.,Code copied.
+AUTH_DEVICE_COPY,Copiar código,Copy code
+AUTH_DEVICE_DENIED,Se rechazó el inicio de sesión.,Sign-in was denied.
+AUTH_DEVICE_EXPIRED,El código caducó. Genera uno nuevo.,The code expired. Generate a new one.
+AUTH_DEVICE_INITIAL_HINT,Inicia sesión con tu cuenta desde el navegador. Aquí no escribes tu contraseña.,Sign in with your account in the browser. You do not type your password here.
+AUTH_DEVICE_INVALID,La respuesta del servidor de identidad no es válida.,The identity server response is not valid.
+AUTH_DEVICE_NOT_CONFIGURED,El inicio de sesión no está configurado en este equipo.,Sign-in is not configured on this machine.
+AUTH_DEVICE_OPEN,Abrir navegador,Open browser
+AUTH_DEVICE_OPEN_FAILED,No pudimos abrir el navegador.,We could not open the browser.
+AUTH_DEVICE_REGISTER_HINT,"Si no tienes cuenta, elige Registrarse en la página que se abre","If you don't have an account, choose Register on the page that opens"
+AUTH_DEVICE_RETRY,Reintentar,Retry
+AUTH_DEVICE_SERVER_ERROR,El servidor de identidad respondió con un error.,The identity server returned an error.
+AUTH_DEVICE_SLOW_DOWN,El servidor pidió esperar un poco más. Seguimos intentando...,The server asked to wait a little longer. Still trying...
+AUTH_DEVICE_START,Iniciar sesión con el navegador,Sign in with the browser
+AUTH_DEVICE_URL_INVALID,La dirección de verificación no es válida; no se abrirá el navegador.,The verification address is not valid; the browser will not open.
+AUTH_DEVICE_URL_LABEL,Dirección de verificación,Verification address
+AUTH_DEVICE_WAITING,Esperando a que completes el inicio de sesión...,Waiting for you to finish signing in...
+AUTH_DEVICE_WAITING_HINT,"Se abrió tu navegador. Comprueba que el código de la página coincida con este. Si te lo pide, escríbelo allí.","Your browser opened. Check that the code on the page matches this one. If prompted, type it there."
+AUTH_DEVICE_MANUAL_HINT,"Si el navegador no se abrió o la dirección no es válida, copia la dirección y el código a mano.","If the browser did not open or the address is not valid, copy the address and the code by hand."
 AUTH_LOGIN_ACTION,Iniciar sesión,Sign in
 AUTH_LOGIN_TITLE,Inicia sesión en tu cuenta,Sign in to your account
+AUTH_LOGOUT_WARNING,No se pudo cerrar la sesión en el servidor; ciérrala desde el navegador.,We could not close the session on the server; close it from your browser.
+AUTH_PROFILE_AVATAR_LABEL,Retrato (opcional),Portrait (optional)
+AUTH_PROFILE_HINT,Necesitamos tu nombre para continuar. Elige también un retrato.,We need your name to continue. Choose a portrait too.
+AUTH_PROFILE_NAME_LABEL,Nombre,Name
+AUTH_PROFILE_NAME_PLACEHOLDER,Tu nombre de detective,Your detective name
+AUTH_PROFILE_NAME_REQUIRED,Escribe un nombre para continuar.,Enter a name to continue.
+AUTH_PROFILE_TITLE,Completa tu perfil,Complete your profile
 AUTH_REGISTERED_SIGN_IN,Cuenta creada. Inicia sesión para continuar.,Account created. Sign in to continue.
 AUTH_REGISTER_ACTION,Crear cuenta,Create account
 AUTH_REGISTER_TITLE,Crea tu cuenta,Create your account
@@ -79,16 +113,20 @@ PROFILE_ACHIEVEMENTS,Logros,Achievements
 PROFILE_BEST_TIME,Mejor tiempo,Best time
 PROFILE_CASES_SOLVED,Casos resueltos,Cases solved
 PROFILE_CREDENTIALS_REQUIRED,Ingresa correo y contraseña.,Enter email and password.
+PROFILE_DEFAULT_NAME,Jugador,Player
 PROFILE_EMAIL,Correo electrónico,Email
 PROFILE_EXPERIENCE,Experiencia,Experience
 PROFILE_LOGIN,Iniciar sesión,Sign in
 PROFILE_LOGIN_OK,Sesión iniciada.,Signed in.
 PROFILE_LOGIN_REQUIRED,Inicia sesión para cargar tu perfil.,Sign in to load your profile.
+PROFILE_LOGOUT,Cerrar sesión,Sign out
 PROFILE_NO_ACHIEVEMENTS,Aún no hay logros desbloqueados.,No achievements unlocked yet.
 PROFILE_NO_RANKING,El ranking todavía no está disponible.,Ranking is not available yet.
+PROFILE_NO_STATS,Aún no hay estadísticas.,No statistics yet.
 PROFILE_PASSWORD,Contraseña,Password
 PROFILE_PLAYER,Detective,Detective
 PROFILE_RANKING,Mejores detectives,Top detectives
+PROFILE_REGISTER,Registrarse,Register
 PROFILE_SIGN_IN,Iniciar sesión,Sign in
 PROFILE_STATISTICS,Estadísticas,Statistics
 PROFILE_STREAK,Racha de victorias,Win streak
@@ -96,6 +134,7 @@ PROFILE_TITLE,PERFIL DE DETECTIVE,DETECTIVE PROFILE
 PROFILE_TOTAL_TIME,Tiempo total de juego,Total play time
 TUTORIAL_TEXT,Arrastra un personaje a una casilla. Usa Notas para registrar candidatos y abre Indicios para consultar evidencia. Envía tu deducción para verificar al culpable.,Drag a character onto a board cell. Use Notes to record candidates; expand Clues for evidence. Submit your deduction to verify the culprit.
 UI_BACK,Volver,Back
+UI_NOT_AVAILABLE,Esta función estará disponible próximamente.,This feature will be available soon.
 UI_PROFILE,Perfil,Profile
 UI_TUTORIAL,Tutorial,Tutorial
 CASES_ALL_CATEGORIES,Todas las categorías,All categories
