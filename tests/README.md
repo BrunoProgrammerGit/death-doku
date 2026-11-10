@@ -33,6 +33,9 @@ El flujo completo de autorización por dispositivo, lectura del perfil y guardad
 3. Para peticiones HTTP, usa `TestSupport.reset()`, `TestSupport.control()` y las fixtures de `stub_http.py`. No agregues tokens reales, secretos ni credenciales.
 4. Incorpora el nuevo script a la lista de `scripts` en `run_all.ps1`.
 5. Las pruebas del hito de biblioteca deben cubrir lista vacía, datos válidos, filtros, errores, respuestas fuera de orden, navegación y campos opcionales; las del tablero deben cubrir caso vacío, tablero rectangular, pistas y respuestas anulables.
+6. `verify_board.gd` cubre el estado de posiciones, tableros 3x3, 9x9 y 6x8, habitaciones, objetos, paredes, interacción por clic y callbacks de arrastre, pistas, ayudas y recursos ausentes. Para añadir cobertura, agrega fixtures al helper `_make_case()` o una función de prueba y mantén cada resultado en una aserción `TestSupport.check()`.
+
+Las pruebas de colocación invocan señales y callbacks de interfaz directamente en headless; esto verifica la lógica de entrada de arrastre y clic, no el gesto físico del ratón. Comprueba ese gesto, el ajuste visual y la legibilidad del zoom manualmente en Godot.
 
 ## Controles negativos
 

@@ -48,12 +48,16 @@ AUTH_TITLE,Cuenta de detective,Detective account
 AUTH_USERNAME,Nombre de usuario,Username
 AUTH_USERNAME_REQUIRED,Ingresa un nombre de usuario.,Enter a username.
 BOARD_CANDIDATE_HINT,Marcas candidatas,Candidate marks
+BOARD_CELL_OCCUPIED,Esa casilla ya tiene otro personaje.,That cell already has another character.
+BOARD_CHARACTER_SELECTED,Personaje seleccionado: pulsa una casilla libre.,Character selected: click an empty cell.
 BOARD_CASE_CLEARED,CASO RESUELTO,CASE SOLVED
 BOARD_CASE_INVALID,El caso no se pudo cargar correctamente.,The case could not be loaded correctly.
 BOARD_CHARACTERS,PERSONAJES,CHARACTERS
 BOARD_CHARACTER_ID_MISSING,Este personaje no tiene un identificador válido.,This character has no valid identifier.
 BOARD_CHECKING,Verificando deducción...,Checking deduction...
 BOARD_CLUES,Indicios / Evidencias,Clues / Evidence
+BOARD_CLUE_GENERAL,General,General
+BOARD_CLUE_CHARACTER,Personaje,Character
 BOARD_CREATING_MATCH,Creando sala versus...,Creating versus room...
 BOARD_DISABLE_NOTES_FOR_DROP,Desactiva el modo notas para colocar un personaje.,Disable notes mode to place a character.
 BOARD_DRAG_INSTRUCTION,Arrastra cada retrato a una casilla del tablero.,Drag each portrait onto a board cell.
@@ -61,6 +65,7 @@ BOARD_EMPTY_GRID,El caso devolvió un tablero vacío.,The case returned an empty
 BOARD_ENTER_CANDIDATE,Primero ingresa marcas candidatas.,Enter candidate marks first.
 BOARD_GET_HINT,Pedir una pista,Request a hint
 BOARD_HINT_READY,Pista recibida.,Hint received.
+BOARD_HINT_LEVEL,Ayuda,Hint
 BOARD_INVALID_CHARACTERS,La lista de personajes tiene un formato inválido.,The character list has an invalid format.
 BOARD_JOINING_MATCH,Uniéndote a la sala versus...,Joining versus room...
 BOARD_LOADING_CASE,Cargando evidencias del caso...,Loading case evidence...
@@ -68,6 +73,7 @@ BOARD_MY_PROGRESS,Tu progreso,Your progress
 BOARD_NOTES,Modo notas,Notes mode
 BOARD_NOT_SOLVED,Deducción incompleta,Deduction incomplete
 BOARD_NO_CLUES,No hay indicios disponibles.,No evidence available.
+BOARD_OBJECT,Objeto,Object
 BOARD_READY,Caso listo. Coloca los personajes para investigar.,Case ready. Place the characters to investigate.
 BOARD_RESULT_LOSS,No se resolvió el caso.,The case was not solved.
 BOARD_RESULT_WIN,Caso resuelto correctamente.,Case solved successfully.
@@ -77,6 +83,9 @@ BOARD_TIME,Tiempo,Time
 BOARD_TIMED_STARTED,¡Comenzó la contrarreloj. Suerte!,Time trial started. Good luck!
 BOARD_TITLE,TABLERO DEL CASO,CASE BOARD
 BOARD_VALIDATE,Validar deducción,Submit deduction
+BOARD_ZOOM_IN,Aumentar zoom,Zoom in
+BOARD_ZOOM_OUT,Reducir zoom,Zoom out
+BOARD_ZOOM_RESET,Ajustar zoom,Reset zoom
 BOARD_VALID_BUT_KILLER_MISSING,Las posiciones son válidas pero falta identificar al culpable.,The placements are valid but the culprit is not identified.
 BOARD_VERSUS_READY,Rival conectado. ¡Resuelve el caso!,Opponent connected. Solve the case!
 BOARD_WAITING_FOR_MATCH,Esperando una partida versus...,Waiting for a versus match...

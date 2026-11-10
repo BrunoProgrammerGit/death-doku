@@ -9,6 +9,7 @@ const VISUAL_CATALOG := preload("res://data/case_visual_catalog.gd")
 const SafeText := preload("res://core/SafeText.gd")
 
 var character_data: Dictionary = {}
+var _selected: bool = false
 
 @onready var portrait: TextureRect = $Margin/Content/Portrait
 @onready var name_label: Label = $Margin/Content/Details/Name
@@ -33,12 +34,20 @@ func _ready() -> void:
 	UIManager.bind_hover(self)
 	if not character_data.is_empty():
 		_apply_character_data()
+	set_selected(_selected)
 
 
 func setup(dto: Dictionary) -> void:
 	character_data = dto.duplicate(true)
 	if is_node_ready():
 		_apply_character_data()
+	set_selected(_selected)
+
+
+func set_selected(selected: bool) -> void:
+	_selected = selected
+	if is_node_ready():
+		self_modulate = Color("#F39C12") if _selected else Color.WHITE
 
 
 func _apply_character_data() -> void:

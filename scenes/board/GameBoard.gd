@@ -19,11 +19,15 @@ const CATEGORY_TINTS := {
 const CHARACTER_CARD_SCENE: PackedScene = preload("res://scenes/board/CharacterCard.tscn")
 const VISUAL_CATALOG := preload("res://data/case_visual_catalog.gd")
 const SafeText := preload("res://core/SafeText.gd")
+const BoardPositionState = preload("res://scenes/board/BoardPositionState.gd")
 
 var case_data: Dictionary = {}
 var cells: Array[DeathDokuBoardCell] = []
-var positions: Array[Dictionary] = []
+var positions: Array[Dictionary]:
+	get:
+		return _position_state.export_payload().get("positions", [])
 var selected_cell: DeathDokuBoardCell
+var selected_character: Dictionary = {}
 var note_mode: bool = false
 var elapsed_seconds: int = 0
 var time_limit_seconds: int = 600
@@ -59,6 +63,13 @@ var _opponent_progress: ProgressBar
 var _progress_label: Label
 var _background_image: TextureRect
 var _background_tint: ColorRect
+var _board_scroll: ScrollContainer
+var _zoom_label: Label
+var _zoom: float = 1.0
+var _rendered_case_id: String = ""
+var _position_state: RefCounted = BoardPositionState.new()
+var _clue_data: Array = []
+var _hint_history: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -147,6 +158,26 @@ func _build_interface() -> void:
 	_timer_label = Label.new()
 	_timer_label.add_theme_font_size_override("font_size", 20)
 	header.add_child(_timer_label)
+	var zoom_out := _button("−")
+	zoom_out.custom_minimum_size.x = 42
+	zoom_out.tooltip_text = tr("BOARD_ZOOM_OUT")
+	zoom_out.pressed.connect(_change_zoom.bind(-0.15))
+	header.add_child(zoom_out)
+	_zoom_label = Label.new()
+	_zoom_label.text = "100%"
+	_zoom_label.custom_minimum_size.x = 52
+	_zoom_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	header.add_child(_zoom_label)
+	var zoom_in := _button("+")
+	zoom_in.custom_minimum_size.x = 42
+	zoom_in.tooltip_text = tr("BOARD_ZOOM_IN")
+	zoom_in.pressed.connect(_change_zoom.bind(0.15))
+	header.add_child(zoom_in)
+	var zoom_fit := _button("↺")
+	zoom_fit.custom_minimum_size.x = 42
+	zoom_fit.tooltip_text = tr("BOARD_ZOOM_RESET")
+	zoom_fit.pressed.connect(_reset_zoom)
+	header.add_child(zoom_fit)
 	var back_button := _button(tr("UI_BACK"))
 	back_button.pressed.connect(_leave_board)
 	header.add_child(back_button)
@@ -156,12 +187,13 @@ func _build_interface() -> void:
 	_board_layout.touch_dragger_enabled = true
 	_board_layout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_board_layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var board_scroll := ScrollContainer.new()
-	board_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	board_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	board_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	layout.add_child(board_scroll)
-	board_scroll.add_child(_board_layout)
+	_board_scroll = ScrollContainer.new()
+	_board_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_board_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_board_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_board_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	layout.add_child(_board_scroll)
+	_board_scroll.add_child(_board_layout)
 
 	var board_panel := _panel()
 	board_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -304,6 +336,34 @@ func _update_responsive_layout() -> void:
 		)
 		_layout_initialized = true
 	_side_panel.custom_minimum_size = (Vector2(0, 280) if compact else Vector2(270, 300))
+	_update_board_size()
+
+
+func _change_zoom(delta: float) -> void:
+	_zoom = clampf(_zoom + delta, 0.65, 1.75)
+	_update_board_size()
+
+
+func _reset_zoom() -> void:
+	_zoom = 1.0
+	_update_board_size()
+
+
+func _update_board_size() -> void:
+	if not is_instance_valid(_board_aspect) or not is_instance_valid(_zoom_label):
+		return
+	_zoom_label.text = "%d%%" % roundi(_zoom * 100.0)
+	var rows := maxi(1, SafeText.integer(case_data.get("rows"), 1))
+	var columns := maxi(1, SafeText.integer(case_data.get("columns"), 1))
+	var viewport_size := get_viewport_rect().size
+	var available_width := viewport_size.x * (0.58 if viewport_size.x >= 900 else 0.9)
+	var available_height := viewport_size.y * (0.58 if viewport_size.x >= 900 else 0.38)
+	var fit_cell := minf(available_width / float(columns), available_height / float(rows))
+	var cell_size := clampf(fit_cell, 42.0, 84.0) * _zoom
+	_board_aspect.ratio = float(columns) / float(rows)
+	_board_aspect.custom_minimum_size = Vector2(columns * cell_size, rows * cell_size)
+	for cell in cells:
+		cell.custom_minimum_size = Vector2(cell_size, cell_size)
 
 
 func _on_case_loaded(dto: Dictionary) -> void:
@@ -315,6 +375,12 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		_status.text = tr("BOARD_CASE_INVALID")
 		UIManager.show_toast(_status.text, "error")
 		return
+	var new_case_id := SafeText.text(dto.get("id"), "")
+	if _rendered_case_id != new_case_id:
+		selected_character.clear()
+		_hint_history.clear()
+		hint_level = 1
+	_rendered_case_id = new_case_id
 	case_data = dto
 	APIService.selected_case = dto
 	_case_title.text = SafeText.text(dto.get("title"), tr("BOARD_TITLE"))
@@ -328,7 +394,8 @@ func _on_case_loaded(dto: Dictionary) -> void:
 	_apply_category_background(SafeText.text(dto.get("category"), ""), background_id)
 	_build_case_grid(dto)
 	_build_character_cards(dto.get("characters", []))
-	_build_clues(dto.get("clues", []))
+	_clue_data = dto.get("clues", []).duplicate(true) if dto.get("clues") is Array else []
+	_render_clues()
 	_status.text = tr("OFFLINE_DEMO_STATUS") if APIService.offline_mode else tr("BOARD_READY")
 	if APIService.offline_mode and APIService.selected_mode == "timed":
 		_timed_match_started = true
@@ -345,18 +412,19 @@ func _on_case_loaded(dto: Dictionary) -> void:
 			APIService.load_current_user()
 		APIService.load_open_versus_matches()
 	_update_timer()
+	_update_board_size()
 
 
 func _build_case_grid(dto: Dictionary) -> void:
 	for child in _grid.get_children():
 		child.queue_free()
 	cells.clear()
-	positions.clear()
-	var rows := maxi(1, SafeText.integer(dto.get("rows"), 9))
-	var columns := maxi(1, SafeText.integer(dto.get("columns"), 9))
+	var rows := maxi(1, SafeText.integer(dto.get("rows"), 1))
+	var columns := maxi(1, SafeText.integer(dto.get("columns"), 1))
 	_grid.columns = columns
 	_board_aspect.ratio = float(columns) / float(rows)
 	var cells_by_coordinate: Dictionary = {}
+	var occupiable_by_coordinate: Dictionary = {}
 	for cell_data: Variant in dto.get("cells", []):
 		if not cell_data is Dictionary:
 			continue
@@ -365,6 +433,11 @@ func _build_case_grid(dto: Dictionary) -> void:
 			SafeText.integer(cell_data.get("y"), 0) - _api_y_offset
 		)
 		cells_by_coordinate[key] = cell_data
+		occupiable_by_coordinate[key] = bool(cell_data.get("occupable", false))
+	_position_state.configure(SafeText.text(dto.get("id"), ""), rows, columns, occupiable_by_coordinate)
+	var room_names := _room_names_by_coordinate(cells_by_coordinate, rows, columns)
+	var walls_by_coordinate := _wall_sides_by_coordinate(dto.get("walls", []), rows, columns)
+	var objects_by_coordinate := _objects_by_coordinate(dto.get("objects", []), cells_by_coordinate)
 	for y in range(rows):
 		for x in range(columns):
 			var key := _coordinate_key(x, y)
@@ -378,8 +451,27 @@ func _build_case_grid(dto: Dictionary) -> void:
 			var visual: Dictionary = visual_data.duplicate() if visual_data is Dictionary else {}
 			if not visual.has("floorId"):
 				visual["floorId"] = _default_floor_id
-			cell.configure(x, y, occupable, SafeText.text(cell_dto.get("name"), ""), visual)
-			cell.custom_minimum_size = Vector2(32, 32)
+			var room_id := SafeText.text(cell_dto.get("roomId"), "")
+			if room_id.is_empty() and SafeText.text(cell_dto.get("type"), "") == "ROOM":
+				var legacy_name := SafeText.text(cell_dto.get("name"), "")
+				if not legacy_name.is_empty():
+					room_id = "legacy:" + legacy_name
+			var object_info: Dictionary = objects_by_coordinate.get(key, {})
+			var object_texture: Texture2D = null
+			var object_visual_id := SafeText.text(object_info.get("visualId"), "")
+			if not object_visual_id.is_empty():
+				object_texture = VISUAL_CATALOG.texture_for(object_visual_id)
+			if object_texture == null:
+				object_texture = VISUAL_CATALOG.texture_for(SafeText.text(visual.get("obstacleId"), ""))
+			var wall_sides: Array[String] = []
+			for wall_side: Variant in walls_by_coordinate.get(key, []):
+				wall_sides.append(str(wall_side))
+			cell.configure(
+				x, y, occupable, SafeText.text(cell_dto.get("name"), ""), visual,
+				room_id, SafeText.text(room_names.get(key), ""), wall_sides,
+				SafeText.text(object_info.get("label"), ""), object_texture
+			)
+			cell.object_ids = object_info.get("ids", [])
 			cell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			cell.size_flags_vertical = Control.SIZE_EXPAND_FILL
 			cell.pressed.connect(_on_cell_pressed.bind(cell))
@@ -387,6 +479,109 @@ func _build_case_grid(dto: Dictionary) -> void:
 			cells.append(cell)
 	if cells.is_empty():
 		_status.text = tr("BOARD_EMPTY_GRID")
+	else:
+		_sync_position_views()
+	_update_board_size()
+
+
+func _room_names_by_coordinate(cells_by_coordinate: Dictionary, rows: int, columns: int) -> Dictionary:
+	var result: Dictionary = {}
+	var seen: Dictionary = {}
+	for y in range(rows):
+		for x in range(columns):
+			var key := _coordinate_key(x, y)
+			if not cells_by_coordinate.has(key):
+				continue
+			var dto: Dictionary = cells_by_coordinate[key]
+			if SafeText.text(dto.get("type"), "") != "ROOM":
+				continue
+			var room_id := SafeText.text(dto.get("roomId"), "")
+			if room_id.is_empty():
+				var legacy_name := SafeText.text(dto.get("name"), "")
+				if not legacy_name.is_empty():
+					room_id = "legacy:" + legacy_name
+			var room_name := SafeText.text(dto.get("name"), "")
+			if not room_id.is_empty() and not room_name.is_empty() and not seen.has(room_id):
+				result[key] = room_name
+				seen[room_id] = true
+	return result
+
+
+func _objects_by_coordinate(objects_value: Variant, cells_by_coordinate: Dictionary) -> Dictionary:
+	var result: Dictionary = {}
+	if not objects_value is Array:
+		return result
+	for object_value: Variant in objects_value:
+		if not object_value is Dictionary or not object_value.get("cells") is Array:
+			continue
+		var object_dto: Dictionary = object_value
+		var object_cells: Array = object_dto.get("cells", [])
+		var valid_keys: Array[String] = []
+		for coordinate: Variant in object_cells:
+			if not coordinate is Dictionary:
+				continue
+			var x := SafeText.integer(coordinate.get("x"), -1) - _api_x_offset
+			var y := SafeText.integer(coordinate.get("y"), -1) - _api_y_offset
+			var key := _coordinate_key(x, y)
+			if cells_by_coordinate.has(key) and not valid_keys.has(key):
+				valid_keys.append(key)
+		if valid_keys.is_empty():
+			continue
+		var label := SafeText.text(object_dto.get("name"), SafeText.text(object_dto.get("type"), tr("BOARD_OBJECT")))
+		var visual_id := ""
+		for key: String in valid_keys:
+			var cell_dto: Dictionary = cells_by_coordinate[key]
+			var visual: Variant = cell_dto.get("visual", {})
+			if visual is Dictionary:
+				visual_id = SafeText.text(visual.get("obstacleId"), "")
+			if not visual_id.is_empty():
+				break
+		var object_id := SafeText.text(object_dto.get("id"), "")
+		var anchor_key: String = valid_keys[0]
+		for key: String in valid_keys:
+			var info: Dictionary = result.get(key, {"ids": [], "labels": [], "visualId": ""})
+			if not object_id.is_empty() and not info["ids"].has(object_id):
+				info["ids"].append(object_id)
+			if key == anchor_key and SafeText.text(info.get("visualId"), "").is_empty():
+				info["visualId"] = visual_id
+			if key == anchor_key:
+				info["labels"].append(label)
+				info["label"] = " · ".join(info["labels"])
+			result[key] = info
+	return result
+
+
+func _wall_sides_by_coordinate(walls_value: Variant, rows: int, columns: int) -> Dictionary:
+	var result: Dictionary = {}
+	var seen_edges: Dictionary = {}
+	if not walls_value is Array:
+		return result
+	for wall_value: Variant in walls_value:
+		if not wall_value is Dictionary:
+			continue
+		var wall: Dictionary = wall_value
+		var x := SafeText.integer(wall.get("x"), -1) - _api_x_offset
+		var y := SafeText.integer(wall.get("y"), -1) - _api_y_offset
+		var side := SafeText.text(wall.get("side"), "").to_upper()
+		if x < 0 or x >= columns or y < 0 or y >= rows or side not in ["NORTH", "EAST", "SOUTH", "WEST"]:
+			continue
+		var edge_key := ""
+		match side:
+			"NORTH": edge_key = "H:%d:%d" % [x, y]
+			"SOUTH": edge_key = "H:%d:%d" % [x, y + 1]
+			"WEST": edge_key = "V:%d:%d" % [x, y]
+			"EAST": edge_key = "V:%d:%d" % [x + 1, y]
+		if seen_edges.has(edge_key):
+			continue
+		seen_edges[edge_key] = true
+		var key := _coordinate_key(x, y)
+		var sides: Array[String] = []
+		for existing_side: Variant in result.get(key, []):
+			sides.append(str(existing_side))
+		if not sides.has(side):
+			sides.append(side)
+		result[key] = sides
+	return result
 
 
 func _validate_case_dto(dto: Dictionary) -> bool:
@@ -494,85 +689,164 @@ func _build_character_cards(character_dtos: Variant) -> void:
 			continue
 		var card := CHARACTER_CARD_SCENE.instantiate() as DeathDokuCharacterCard
 		card.setup(character_dto)
+		card.pressed.connect(_on_character_card_pressed.bind(card))
 		_characters.add_child(card)
+		card.set_selected(SafeText.text(selected_character.get("id"), "") == SafeText.text(character_dto.get("id"), ""))
 
 
 func _build_clues(clue_dtos: Variant) -> void:
+	_clue_data = clue_dtos.duplicate(true) if clue_dtos is Array else []
+	_render_clues()
+
+
+func _on_character_card_pressed(card: DeathDokuCharacterCard) -> void:
+	if SafeText.text(selected_character.get("id"), "") == SafeText.text(card.character_data.get("id"), ""):
+		selected_character.clear()
+	else:
+		selected_character = card.character_data.duplicate(true)
+	for child in _characters.get_children():
+		if child is DeathDokuCharacterCard:
+			child.set_selected(child == card and not selected_character.is_empty())
+	_render_clues()
+	_status.text = tr("BOARD_CHARACTER_SELECTED") if not selected_character.is_empty() else tr("BOARD_READY")
+
+
+func _render_clues() -> void:
 	for child in _clues.get_children():
 		child.queue_free()
-	if not clue_dtos is Array or clue_dtos.is_empty():
+	var visible_count := 0
+	var selected_id := SafeText.text(selected_character.get("id"), "")
+	for clue_value: Variant in _clue_data:
+		if not clue_value is Dictionary:
+			continue
+		var clue: Dictionary = clue_value
+		var scope := SafeText.text(clue.get("scope"), "GENERAL").to_upper()
+		var character_id := SafeText.text(clue.get("characterId"), "")
+		var is_general := scope != "CHARACTER" or character_id.is_empty()
+		if not is_general and character_id != selected_id:
+			continue
+		var clue_text := SafeText.text(clue.get("text"), "")
+		if clue_text.is_empty():
+			continue
+		var clue_label := Label.new()
+		var prefix := tr("BOARD_CLUE_GENERAL") if is_general else _character_name_for_id(character_id)
+		clue_label.text = "%s · %s" % [prefix, clue_text]
+		clue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_clues.add_child(clue_label)
+		visible_count += 1
+	for hint: Dictionary in _hint_history:
+		var hint_label := Label.new()
+		hint_label.text = "%s %d · %s" % [tr("BOARD_HINT_LEVEL"), int(hint.get("level", 0)), SafeText.text(hint.get("text"), "")]
+		hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_clues.add_child(hint_label)
+		visible_count += 1
+	if visible_count == 0:
 		var empty_label := Label.new()
 		empty_label.text = tr("BOARD_NO_CLUES")
 		_clues.add_child(empty_label)
-		return
-	for clue_dto: Variant in clue_dtos:
-		if clue_dto is Dictionary:
-			var clue_text := SafeText.text(clue_dto.get("text"), "")
-			if clue_text.is_empty():
-				continue
-			var clue_label := Label.new()
-			clue_label.text = "• " + clue_text
-			clue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			_clues.add_child(clue_label)
+
+
+func _character_name_for_id(character_id: String) -> String:
+	var character_value: Variant = null
+	for value: Variant in case_data.get("characters", []):
+		if value is Dictionary and SafeText.text(value.get("id"), "") == character_id:
+			character_value = value
+			break
+	if character_value is Dictionary:
+		return SafeText.text(character_value.get("name"), tr("CHARACTER_UNKNOWN"))
+	return tr("BOARD_CLUE_CHARACTER")
 
 
 func assign_character(
 	cell: DeathDokuBoardCell, character: Dictionary, portrait: Texture2D = null
-) -> void:
+	) -> bool:
 	if not cell.occupable or note_mode:
 		if note_mode:
 			_status.text = tr("BOARD_DISABLE_NOTES_FOR_DROP")
-		return
+		return false
 	var dragged_character_id := SafeText.text(character.get("id"), "")
 	if dragged_character_id.is_empty():
 		_status.text = tr("BOARD_CHARACTER_ID_MISSING")
-		return
-	for existing_cell in cells:
-		if existing_cell != cell and existing_cell.character_id == dragged_character_id:
-			existing_cell.clear_character()
-			_remove_position(existing_cell.cell_x, existing_cell.cell_y)
+		return false
+	if not _position_state.place(dragged_character_id, cell.cell_x, cell.cell_y):
+		_status.text = tr("BOARD_CELL_OCCUPIED")
+		return false
 	var character_name := SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN"))
 	var character_portrait := (
 		portrait
 		if portrait != null
 		else DeathDokuCharacterCard.portrait_for(
 			dragged_character_id,
-			SafeText.text(character.get("texturePath"), SafeText.text(character.get("texture_path"), ""))
+			SafeText.text(character.get("texturePath"), SafeText.text(character.get("texture_path"), "")),
+			SafeText.text(character.get("visualId"), "")
 		)
 	)
+	_sync_position_views()
 	cell.set_character(dragged_character_id, character_name, character_portrait)
-	_store_position(cell.cell_x, cell.cell_y, cell.character_id)
 	_animate_cell(cell, GOLD)
 	_send_versus_progress()
+	return true
+
+
+func can_place_character(cell: DeathDokuBoardCell, character_id: String) -> bool:
+	return not note_mode and _position_state.can_place(character_id, cell.cell_x, cell.cell_y)
 
 
 func _on_cell_pressed(cell: DeathDokuBoardCell) -> void:
 	selected_cell = cell
-	if not note_mode:
-		if not cell.character_id.is_empty():
-			cell.clear_character()
-			_remove_position(cell.cell_x, cell.cell_y)
-			_send_versus_progress()
+	if note_mode:
+		var candidate_text := _notes_input.text.strip_edges()
+		if candidate_text.is_empty():
+			_status.text = tr("BOARD_ENTER_CANDIDATE")
+			return
+		cell.candidates = candidate_text
+		cell.text = candidate_text
+		_animate_cell(cell, GOLD)
 		return
-	var candidate_text := _notes_input.text.strip_edges()
-	if candidate_text.is_empty():
-		_status.text = tr("BOARD_ENTER_CANDIDATE")
+	if not selected_character.is_empty():
+		assign_character(cell, selected_character)
 		return
-	cell.candidates = candidate_text
-	cell.text = candidate_text
-	_animate_cell(cell, GOLD)
+	if not cell.character_id.is_empty():
+		_position_state.remove_at(cell.cell_x, cell.cell_y)
+		cell.clear_character()
+		_send_versus_progress()
 
 
-func _store_position(x: int, y: int, character_id: String) -> void:
-	_remove_position(x, y)
-	positions.append({"characterId": character_id, "x": x, "y": y})
+func _sync_position_views() -> void:
+	for cell in cells:
+		cell.clear_character()
+	var payload: Dictionary = _position_state.export_payload()
+	for position: Dictionary in payload.get("positions", []):
+		var character_id := SafeText.text(position.get("characterId"), "")
+		var target := _cell_at(int(position.get("x", -1)), int(position.get("y", -1)))
+		if target == null:
+			continue
+		var character := _character_by_id(character_id)
+		if character.is_empty():
+			continue
+		target.set_character(
+			character_id,
+			SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN")),
+			DeathDokuCharacterCard.portrait_for(
+				character_id,
+				SafeText.text(character.get("texturePath"), SafeText.text(character.get("texture_path"), "")),
+				SafeText.text(character.get("visualId"), "")
+			)
+		)
 
 
-func _remove_position(x: int, y: int) -> void:
-	for index in range(positions.size() - 1, -1, -1):
-		var position: Dictionary = positions[index]
-		if int(position.get("x", -1)) == x and int(position.get("y", -1)) == y:
-			positions.remove_at(index)
+func _cell_at(x: int, y: int) -> DeathDokuBoardCell:
+	for cell in cells:
+		if cell.cell_x == x and cell.cell_y == y:
+			return cell
+	return null
+
+
+func _character_by_id(character_id: String) -> Dictionary:
+	for value: Variant in case_data.get("characters", []):
+		if value is Dictionary and SafeText.text(value.get("id"), "") == character_id:
+			return value
+	return {}
 
 
 func _validate_solution() -> void:
@@ -625,7 +899,19 @@ func _request_hint() -> void:
 func _on_hint_received(hint: Dictionary) -> void:
 	if _session_ended:
 		return
-	_status.text = SafeText.text(hint.get("text"), tr("BOARD_HINT_READY"))
+	var hint_text := SafeText.text(hint.get("text"), "")
+	var level := SafeText.integer(hint.get("level"), maxi(1, hint_level - 1))
+	if not hint_text.is_empty():
+		var exists := false
+		for current: Dictionary in _hint_history:
+			if int(current.get("level", 0)) == level:
+				exists = true
+				break
+		if not exists:
+			_hint_history.append({"level": level, "text": hint_text})
+		_hint_history.sort_custom(func(left: Dictionary, right: Dictionary): return int(left.get("level", 0)) < int(right.get("level", 0)))
+		_render_clues()
+	_status.text = hint_text if not hint_text.is_empty() else tr("BOARD_HINT_READY")
 	UIManager.show_toast(tr("BOARD_HINT_READY"), "hint")
 
 
