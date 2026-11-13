@@ -125,7 +125,8 @@ try {
 		@{ Path = 'res://tests/verify_logout.gd'; Name = 'verify_logout' },
 		@{ Path = 'res://tests/verify_ui_strict.gd'; Name = 'verify_ui_strict' },
 		@{ Path = 'res://tests/verify_case_library.gd'; Name = 'verify_case_library' },
-		@{ Path = 'res://tests/verify_board.gd'; Name = 'verify_board' }
+		@{ Path = 'res://tests/verify_board.gd'; Name = 'verify_board' },
+		@{ Path = 'res://tests/verify_classic.gd'; Name = 'verify_classic' }
 	)
 	foreach ($extra in $AdditionalScript) {
 		$shortName = [System.IO.Path]::GetFileNameWithoutExtension($extra.Replace('res://', ''))

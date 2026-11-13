@@ -32,6 +32,7 @@ var note_mode: bool = false
 var elapsed_seconds: int = 0
 var time_limit_seconds: int = 600
 var timed_match_id: String = ""
+var classic_attempt_id: String = ""
 var versus_match_id: String = ""
 var hint_level: int = 1
 var _timed_match_started: bool = false
@@ -290,6 +291,8 @@ func _build_interface() -> void:
 func _connect_api_signals() -> void:
 	APIService.case_loaded.connect(_on_case_loaded)
 	APIService.case_validated.connect(_on_case_validated)
+	APIService.classic_match_created.connect(_on_classic_match_created)
+	APIService.classic_attempt_finished.connect(_on_classic_attempt_finished)
 	APIService.case_hint_received.connect(_on_hint_received)
 	APIService.timed_match_created.connect(_on_timed_match_created)
 	APIService.timed_match_finished.connect(_on_timed_match_finished)
@@ -306,6 +309,8 @@ func _connect_api_signals() -> void:
 func _disconnect_api_signals() -> void:
 	_disconnect_signal(APIService.case_loaded, _on_case_loaded)
 	_disconnect_signal(APIService.case_validated, _on_case_validated)
+	_disconnect_signal(APIService.classic_match_created, _on_classic_match_created)
+	_disconnect_signal(APIService.classic_attempt_finished, _on_classic_attempt_finished)
 	_disconnect_signal(APIService.case_hint_received, _on_hint_received)
 	_disconnect_signal(APIService.timed_match_created, _on_timed_match_created)
 	_disconnect_signal(APIService.timed_match_finished, _on_timed_match_finished)
@@ -375,6 +380,9 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		_status.text = tr("BOARD_CASE_INVALID")
 		UIManager.show_toast(_status.text, "error")
 		return
+	if APIService.selected_mode == "classic":
+		APIService.classic_match_id = ""
+		classic_attempt_id = ""
 	var new_case_id := SafeText.text(dto.get("id"), "")
 	if _rendered_case_id != new_case_id:
 		selected_character.clear()
@@ -411,6 +419,8 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		if not APIService.access_token.is_empty():
 			APIService.load_current_user()
 		APIService.load_open_versus_matches()
+	elif APIService.selected_mode == "classic" and not APIService.access_token.is_empty():
+		APIService.start_classic_match(SafeText.text(dto.get("id"), ""))
 	_update_timer()
 	_update_board_size()
 
@@ -860,6 +870,14 @@ func _validate_solution() -> void:
 			_status.text = tr("BOARD_WAITING_FOR_MATCH")
 			return
 		APIService.submit_versus_solution(versus_match_id, _solution_payload())
+	elif APIService.selected_mode == "classic":
+		if APIService.classic_match_id.is_empty():
+			_request_started = false
+			_status.text = tr("BOARD_WAITING_FOR_MATCH")
+			return
+		classic_attempt_id = APIService.submit_classic_attempt(
+			APIService.classic_match_id, _positions_for_api(), classic_attempt_id
+		)
 	else:
 		APIService.validate_case(SafeText.text(case_data.get("id"), ""), _positions_for_api())
 
@@ -887,6 +905,39 @@ func _on_case_validated(result: Dictionary) -> void:
 		for cell in cells:
 			if not cell.character_id.is_empty():
 				_animate_cell(cell, ACCENT_RED)
+
+
+func _on_classic_match_created(match_data: Dictionary) -> void:
+	if _session_ended:
+		return
+	APIService.classic_match_id = SafeText.text(match_data.get("matchId"), "")
+	if APIService.classic_match_id.is_empty():
+		_status.text = tr("BOARD_CASE_INVALID")
+		return
+	_status.text = tr("BOARD_READY")
+
+
+func _on_classic_attempt_finished(result: Dictionary) -> void:
+	if _session_ended:
+		return
+	_request_started = false
+	var valid := bool(result.get("valid", false))
+	var status := SafeText.text(result.get("status"), "")
+	if valid and status.to_upper() == "FINISHED":
+		_show_result(true, {
+				"timeSeconds": elapsed_seconds,
+				"xpDelta": SafeText.integer(result.get("xpDelta"), 0)
+		})
+		classic_attempt_id = ""
+		return
+	classic_attempt_id = ""
+	if not valid:
+		_status.text = tr("BOARD_NOT_SOLVED")
+		for cell in cells:
+				if not cell.character_id.is_empty():
+					_animate_cell(cell, ACCENT_RED)
+	else:
+		_status.text = tr("BOARD_READY")
 
 
 func _request_hint() -> void:
@@ -1073,6 +1124,8 @@ func _on_logged_out() -> void:
 	_versus_waiting = false
 	_poll_elapsed = 0.0
 	timed_match_id = ""
+	APIService.classic_match_id = ""
+	classic_attempt_id = ""
 	versus_match_id = ""
 	_timed_match_started = false
 	_opponent_progress.value = 0.0
