@@ -3,8 +3,9 @@ extends Node
 ## DeathDoku API client.
 ##
 ## Implemented flows: M3 Keycloak device authorization grant and profile;
-## M4 case library, detail and progressive hints. Remaining milestone stubs emit
-## feature_unavailable instead of a player-facing error.
+## M4 case library, detail and progressive hints; M6.2 CLASSIC matches.
+## Remaining milestone stubs emit feature_unavailable instead of a player-facing
+## error.
 ##
 ## Session rules:
 ## - Tokens live only in memory, never on disk and never in logs.
@@ -48,6 +49,9 @@ signal case_loaded(case_data: Dictionary)
 signal case_validated(result: Dictionary)
 signal case_hint_received(hint: Dictionary)
 
+signal classic_match_created(match_data: Dictionary)
+signal classic_attempt_finished(result: Dictionary)
+
 signal timed_match_created(match_data: Dictionary)
 signal timed_match_finished(result: Dictionary)
 
@@ -86,6 +90,7 @@ var current_user_id: String = ""
 var offline_mode: bool = false
 var selected_case: Dictionary = {}
 var selected_mode: String = "classic"
+var classic_match_id: String = ""
 
 ## Duration of the last completed request, in milliseconds. Useful for
 ## diagnostics; it carries no payload data.
@@ -133,6 +138,7 @@ func clear_session() -> void:
 	_client_id = ""
 	current_user_id = ""
 	_dev_session = false
+	classic_match_id = ""
 
 
 ## Logout is local-first: the session is cleared immediately, the player state
@@ -407,6 +413,87 @@ func _is_case_request_current(scope: String, request_id: int) -> bool:
 
 func validate_case(_case_id: String, _positions: Array) -> void:
 	_not_implemented("validate_case")
+
+
+func start_classic_match(case_id: String) -> void:
+	_start_classic_match_async(case_id.strip_edges())
+
+
+func _start_classic_match_async(case_id: String) -> void:
+	if case_id.is_empty():
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_POST,
+		"/partidas/matches/classic",
+		{},
+		{"caseId": case_id},
+		"detail"
+	)
+	if bool(result.get("transport_error", false)):
+		api_error.emit(0, "CONNECTION_ERROR")
+		return
+	var status := int(result.get("status", 0))
+	if status < 200 or status >= 300:
+		api_error.emit(status, str(result.get("message", _stable_code(status))))
+		return
+	var data: Variant = result.get("data", null)
+	if not data is Dictionary:
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	var match_data: Dictionary = data
+	classic_match_id = SafeText.text(match_data.get("matchId"), "")
+	if classic_match_id.is_empty():
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	classic_match_created.emit(match_data)
+
+
+func submit_classic_attempt(
+	match_id: String, positions: Array, attempt_id: String = ""
+) -> String:
+	var resolved_attempt_id := attempt_id.strip_edges()
+	if resolved_attempt_id.is_empty():
+		resolved_attempt_id = _new_uuid()
+	_submit_classic_attempt_async(match_id.strip_edges(), positions, resolved_attempt_id)
+	return resolved_attempt_id
+
+
+func _submit_classic_attempt_async(
+	match_id: String, positions: Array, attempt_id: String
+) -> void:
+	if match_id.is_empty() or positions.is_empty():
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_POST,
+		"/partidas/matches/classic/" + match_id.uri_encode() + "/attempts",
+		{},
+		{"attemptId": attempt_id, "positions": positions},
+		"detail"
+	)
+	if bool(result.get("transport_error", false)):
+		api_error.emit(0, "CONNECTION_ERROR")
+		return
+	var status := int(result.get("status", 0))
+	if status < 200 or status >= 300:
+		api_error.emit(status, str(result.get("message", _stable_code(status))))
+		return
+	var data: Variant = result.get("data", null)
+	if not data is Dictionary:
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	classic_attempt_finished.emit(data)
+
+
+func _new_uuid() -> String:
+	var bytes := Crypto.new().generate_random_bytes(16)
+	bytes[6] = (bytes[6] & 0x0F) | 0x40
+	bytes[8] = (bytes[8] & 0x3F) | 0x80
+	return "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x" % [
+		bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+		bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+	]
 
 
 func load_user_stats() -> void:

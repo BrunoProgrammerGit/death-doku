@@ -37,6 +37,9 @@ El flujo completo de autorización por dispositivo, lectura del perfil y guardad
 
 Las pruebas de colocación invocan señales y callbacks de interfaz directamente en headless; esto verifica la lógica de entrada de arrastre y clic, no el gesto físico del ratón. Comprueba ese gesto, el ajuste visual y la legibilidad del zoom manualmente en Godot.
 
+`verify_classic.gd` cubre la creación de una partida CLASSIC, el UUID del intento,
+el envío de posiciones y la reutilización del mismo `attemptId` en un reintento.
+
 ## Controles negativos
 
 El control de ClassDB crea temporalmente un GDScript con una asignación inválida a `Label.selection_enabled`; `audit_classdb.gd` debe fallar y señalar la propiedad. El control del runner añade temporalmente una suite que imprime `SCRIPT ERROR`; `run_all.ps1` debe devolver un código distinto de cero. Ambos archivos temporales se eliminan después de comprobar el fallo esperado.

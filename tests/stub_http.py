@@ -100,6 +100,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "case_list_responses": [],
     "case_detail_response": None,
     "case_hint_response": None,
+    "classic_attempt_response": {"valid": False, "status": "IN_PROGRESS"},
 }
 
 STATE: dict[str, Any] = json.loads(json.dumps(DEFAULT_STATE))
@@ -277,6 +278,7 @@ class StubHandler(BaseHTTPRequestHandler):
                 for key in (
                     "profile_fixture", "put_status", "logout_status", "case_list_data",
                     "case_list_responses", "case_detail_response", "case_hint_response",
+                    "classic_attempt_response",
                 ):
                     if key in _record_control:
                         STATE[key] = _record_control[key]
@@ -322,6 +324,21 @@ class StubHandler(BaseHTTPRequestHandler):
                 self._send(400, {"error": "invalid_grant"})
             else:
                 self._send(status, {"error": "stub_error"})
+            return
+        if path == "/partidas/matches/classic":
+            self._record(self._read_json())
+            self._send(200, {
+                "matchId": "classic-match-stub",
+                "caseId": "seed-home-1",
+                "status": "IN_PROGRESS",
+            })
+            return
+        if path == "/partidas/matches/classic/classic-match-stub/attempts":
+            body = self._read_json()
+            self._record(body)
+            with STATE_LOCK:
+                response = dict(STATE.get("classic_attempt_response", {}))
+            self._send(200, response)
             return
         self._record()
         self._send(404, {"error": "not_found"})
