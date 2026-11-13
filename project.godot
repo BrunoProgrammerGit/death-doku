@@ -11,19 +11,38 @@ config_version=5
 [application]
 
 config/name="DeathDoku"
+config/version="0.1.0"
 run/main_scene="res://scenes/main_menu/main_menu.tscn"
-config/features=PackedStringArray("4.7", "Forward Plus")
+config/features=PackedStringArray("4.7", "GL Compatibility")
 config/icon="res://icon.svg"
+
+[autoload]
+
+APIService="*res://autoload/APIService.gd"
+UIManager="*res://autoload/UIManager.gd"
+
+[deathdoku]
+
+api/base_url="http://127.0.0.1:8765"
+keycloak/base_url="http://127.0.0.1:8180"
+keycloak/realm="hopedoku"
+keycloak/client_id="hopedoku-godot"
+http/timeout_seconds=15.0
+http/refresh_margin_seconds=60.0
 
 [display]
 
+window/size/viewport_width=1280
+window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
-[physics]
+[internationalization]
 
-3d/physics_engine="Jolt Physics"
+locale/translations=PackedStringArray("res://translations/ui.es.translation", "res://translations/ui.en.translation")
+locale/fallback="es"
 
 [rendering]
 
-rendering_device/driver.windows="d3d12"
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"

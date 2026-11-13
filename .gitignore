@@ -1,3 +1,12 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+
+# Removed local SQLite addon and its scripts
+/addons/godot-sqlite/
+/bd/
+
+# Exported build artifacts (generated, never commit)
+/DeathDoku.*
+/libgdsqlite*.wasm
+/tests/out/

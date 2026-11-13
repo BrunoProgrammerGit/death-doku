@@ -1,0 +1,1133 @@
+extends Node
+
+## DeathDoku API client.
+##
+## Implemented flows: M3 Keycloak device authorization grant and profile;
+## M4 case library, detail and progressive hints. Remaining milestone stubs emit
+## feature_unavailable instead of a player-facing error.
+##
+## Session rules:
+## - Tokens live only in memory, never on disk and never in logs.
+## - The device_code is kept in memory while polling and discarded on cancel.
+## - A 401 triggers at most ONE refresh (single flight) and one retry.
+## - A failed refresh clears the session and the endpoint reports UNAUTHORIZED.
+## - Transport errors switch offline_mode on; a later success switches it off.
+##
+## The client never sends X-User-Id or X-Gateway-Secret: the gateway injects
+## them after validating the bearer token.
+
+signal api_error(status_code: int, message: String)
+signal offline_mode_changed(enabled: bool)
+
+signal auth_login_succeeded(user: Dictionary)
+signal auth_registered(user: Dictionary)
+
+## Local session cleared (memory only, always emitted by logout()).
+signal auth_logged_out()
+## The remote logout could not be completed (network error or unexpected
+## status). The local session is already cleared: the player may close the
+## browser session manually. Emitted only when logout() actually called the
+## server.
+signal auth_logout_warning()
+
+## Device authorization grant. `code` carries user_code, verification_uri,
+## verification_uri_complete, expires_in and interval; never the device_code.
+signal device_auth_code_ready(code: Dictionary)
+## Polling notices: authorization_pending or slow_down.
+signal device_auth_notice(code: String)
+## Terminal errors: expired_token, access_denied, connection_error,
+## server_error, invalid_response, unsafe_url, not_configured.
+signal device_auth_failed(code: String)
+
+## Emitted by the M2 stubs instead of api_error: screens show a neutral empty
+## state and UIManager does not raise an error toast.
+signal feature_unavailable(feature: String)
+
+signal case_library_loaded(case_summaries: Array)
+signal case_loaded(case_data: Dictionary)
+signal case_validated(result: Dictionary)
+signal case_hint_received(hint: Dictionary)
+
+signal timed_match_created(match_data: Dictionary)
+signal timed_match_finished(result: Dictionary)
+
+signal versus_matches_loaded(matches: Array)
+signal versus_match_created(match_data: Dictionary)
+signal versus_match_joined(match_data: Dictionary)
+signal versus_progress_received(progress: Dictionary)
+signal versus_result_received(result: Dictionary)
+
+signal profile_loaded(profile: Dictionary)
+signal profile_stats_loaded(stats: Dictionary)
+signal achievements_loaded(achievements: Array)
+signal ranking_loaded(entries: Array)
+
+## Emitted when an in-flight refresh finishes. Private to the client: screens
+## must not depend on it.
+signal _refresh_finished(success: bool)
+
+const ERROR_KEYS: Array[String] = ["error", "message", "detail"]
+const MAX_ERROR_LENGTH := 300
+
+## RFC 8628 / Keycloak device authorization grant.
+const DEVICE_SCOPE := "openid profile email roles"
+const DEVICE_GRANT_TYPE := "urn:ietf:params:oauth:grant-type:device_code"
+const DEVICE_MIN_INTERVAL := 5
+const DEVICE_SLOW_DOWN_STEP := 5
+const DEVICE_DEFAULT_EXPIRES_IN := 600
+
+## Profile defaults and backend limits (UpdateProfileDTO: name 100, avatar 255).
+const DEFAULT_AVATAR_PATH := "res://assets/characters/default_character.svg"
+const PROFILE_NAME_MAX_LENGTH := 100
+const PROFILE_AVATAR_MAX_LENGTH := 255
+
+var access_token: String = ""
+var current_user_id: String = ""
+var offline_mode: bool = false
+var selected_case: Dictionary = {}
+var selected_mode: String = "classic"
+
+## Duration of the last completed request, in milliseconds. Useful for
+## diagnostics; it carries no payload data.
+var last_request_ms: int = 0
+
+var _refresh_token: String = ""
+var _access_expires_at: float = 0.0
+var _client_id: String = ""
+var _refreshing: bool = false
+## True when the current session came from DEATHDOKU_DEV_TOKEN: logout() must
+## not call the remote endpoint with the test client.
+var _dev_session: bool = false
+## Bumped whenever the local session is discarded. In-flight refreshes and
+## profile reads compare it after awaiting and drop their result, so a logout
+## can never be undone by a late response.
+var _session_generation: int = 0
+
+var _device_generation: int = 0
+var _device_polling: bool = false
+var _device_code: String = ""
+var _device_expires_at: float = 0.0
+var _device_interval: int = DEVICE_MIN_INTERVAL
+var _device_http: HTTPRequest
+var _case_library_request_id: int = 0
+var _case_detail_request_id: int = 0
+var _case_hint_request_id: int = 0
+
+
+func _ready() -> void:
+	_adopt_dev_session()
+
+
+# --- Session -----------------------------------------------------------------
+
+
+func has_session() -> bool:
+	return not access_token.is_empty()
+
+
+func clear_session() -> void:
+	_session_generation += 1
+	access_token = ""
+	_refresh_token = ""
+	_access_expires_at = 0.0
+	_client_id = ""
+	current_user_id = ""
+	_dev_session = false
+
+
+## Logout is local-first: the session is cleared immediately, the player state
+## is reset and auth_logged_out reaches the screens before any network call, so
+## the UI never waits on Keycloak. The refresh token is revoked afterwards in
+## the background; if that fails the player gets a discreet warning and can
+## close the browser session manually.
+##
+## With a development session (DEATHDOKU_DEV_TOKEN) only memory is cleared: the
+## endpoint is never called with the hopedoku-test client.
+func logout() -> void:
+	var refresh_token := _refresh_token
+	var client_id := _client_id_value()
+	var is_dev_session := _dev_session
+	_invalidate_case_requests()
+	cancel_device_login()
+	clear_session()
+	selected_case = {}
+	selected_mode = "classic"
+	auth_logged_out.emit()
+	if is_dev_session or refresh_token.is_empty():
+		return
+	if not AppConfig.is_allowed_logout_url(AppConfig.logout_url()):
+		auth_logout_warning.emit()
+		return
+	_revoke_refresh_token(client_id, refresh_token)
+
+
+## POST /logout with client_id + refresh_token in the body (no Authorization).
+## 200/204 mean the session is gone; 400 invalid_grant means it was already
+## closed. Anything else only raises the discreet warning.
+func _revoke_refresh_token(client_id: String, refresh_token: String) -> void:
+	if client_id.is_empty() or refresh_token.is_empty():
+		return
+	var payload := _encode_form({"client_id": client_id, "refresh_token": refresh_token})
+	var result := await _send(
+		HTTPClient.METHOD_POST,
+		AppConfig.logout_url(),
+		payload,
+		"error",
+		false,
+		"application/x-www-form-urlencoded",
+		false
+	)
+	if bool(result.get("transport_error", false)):
+		auth_logout_warning.emit()
+		return
+	var status := int(result.get("status", 0))
+	if status == 200 or status == 204:
+		return
+	if status == 400 and _error_code(result.get("data", null)) == "invalid_grant":
+		return
+	auth_logout_warning.emit()
+
+
+func _error_code(data: Variant) -> String:
+	if data is Dictionary:
+		return str((data as Dictionary).get("error", "")).strip_edges().to_lower()
+	return ""
+
+
+## Development shortcut: only an editor build (F5 from the Godot editor)
+## adopts the tokens exported by infra/keycloak/dev_token.ps1. Exported builds,
+## debug or release, never read them.
+func _adopt_dev_session() -> void:
+	if not OS.has_feature("editor"):
+		return
+	var token := OS.get_environment("DEATHDOKU_DEV_TOKEN").strip_edges()
+	if token.is_empty():
+		return
+	var refresh_token := OS.get_environment("DEATHDOKU_DEV_REFRESH_TOKEN").strip_edges()
+	var expires_raw := OS.get_environment("DEATHDOKU_DEV_TOKEN_EXPIRES_AT").strip_edges()
+	var client_id := OS.get_environment("DEATHDOKU_CLIENT_ID").strip_edges()
+	access_token = token
+	_refresh_token = refresh_token
+	_access_expires_at = expires_raw.to_float() if expires_raw.is_valid_float() else 0.0
+	_client_id = client_id if not client_id.is_empty() else AppConfig.client_id()
+	_dev_session = true
+
+
+# --- Users -------------------------------------------------------------------
+
+
+func load_current_user() -> void:
+	_load_current_user_async()
+
+
+func _load_current_user_async() -> void:
+	var profile := await _fetch_current_user(true)
+	if profile.is_empty():
+		return
+	profile_loaded.emit(profile)
+
+
+## Fetches GET /usuarios/users/me (the service creates the profile on first
+## call). Returns {} on any failure; `report_errors` controls whether the
+## failure surfaces through api_error (the login flow handles it silently).
+func _fetch_current_user(report_errors: bool) -> Dictionary:
+	if access_token.is_empty():
+		if report_errors:
+			api_error.emit(401, "SESSION_REQUIRED")
+		return {}
+	var session_generation := _session_generation
+	var result := await _api_request(
+		HTTPClient.METHOD_GET, "/usuarios/users/me", {}, null, "error"
+	)
+	if session_generation != _session_generation:
+		return {}
+	if bool(result.get("transport_error", false)):
+		if report_errors:
+			api_error.emit(0, "CONNECTION_ERROR")
+		return {}
+	var status := int(result.get("status", 0))
+	if status == 401:
+		if report_errors:
+			api_error.emit(401, "UNAUTHORIZED")
+		return {}
+	if status < 200 or status >= 300:
+		if report_errors:
+			api_error.emit(status, str(result.get("message", _stable_code(status))))
+		return {}
+	var data: Variant = result.get("data", {})
+	var profile: Dictionary = data if data is Dictionary else {}
+	var user_id := SafeText.text(profile.get("userId"), "")
+	if not user_id.is_empty():
+		current_user_id = user_id
+	return profile
+
+
+# --- Cases -------------------------------------------------------------------
+
+
+func load_case_library(category: String = "", difficulty: String = "") -> void:
+	_case_library_request_id += 1
+	_load_case_library_async(category, difficulty, _case_library_request_id)
+
+
+func _load_case_library_async(category: String, difficulty: String, request_id: int) -> void:
+	var query: Dictionary = {}
+	if not category.is_empty():
+		if category not in ["HOGAR", "OFICINAS", "TRABAJO", "TURISTICO"]:
+			_emit_case_error(400, "BAD_REQUEST")
+			return
+		query["category"] = category
+	if not difficulty.is_empty():
+		if difficulty not in ["EASY", "MEDIUM", "HARD"]:
+			_emit_case_error(400, "BAD_REQUEST")
+			return
+		query["difficulty"] = difficulty
+	var result := await _api_request(
+		HTTPClient.METHOD_GET, "/casos/cases", query, null, "message", "case_library", request_id
+	)
+	if not _is_case_library_request_current(request_id) or bool(result.get("stale", false)):
+		return
+	if _case_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Array:
+		_emit_case_error(502, "INVALID_RESPONSE")
+		return
+	case_library_loaded.emit(payload)
+
+
+func load_case(case_id: String) -> void:
+	_case_detail_request_id += 1
+	_load_case_async(case_id, _case_detail_request_id)
+
+
+func _load_case_async(case_id: String, request_id: int) -> void:
+	var safe_id := case_id.strip_edges()
+	if safe_id.is_empty():
+		_emit_case_error(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_GET,
+		"/casos/cases/" + safe_id.uri_encode(),
+		{},
+		null,
+		"message",
+		"case_detail",
+		request_id
+	)
+	if not _is_case_detail_request_current(request_id) or bool(result.get("stale", false)):
+		return
+	if _case_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Dictionary:
+		_emit_case_error(502, "INVALID_RESPONSE")
+		return
+	var case_data: Dictionary = payload.duplicate(true)
+	# Never let a malformed public response expose private answer data to screens.
+	case_data.erase("solution")
+	case_data.erase("killerId")
+	case_loaded.emit(case_data)
+
+
+func request_case_hint(case_id: String, level: int) -> void:
+	_case_hint_request_id += 1
+	_request_case_hint_async(case_id, level, _case_hint_request_id)
+
+
+func _request_case_hint_async(case_id: String, level: int, request_id: int) -> void:
+	var safe_id := case_id.strip_edges()
+	if safe_id.is_empty() or level < 1:
+		_emit_case_error(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_GET,
+		"/casos/cases/" + safe_id.uri_encode() + "/hints",
+		{"level": level},
+		null,
+		"message",
+		"case_hint",
+		request_id
+	)
+	if not _is_case_hint_request_current(request_id) or bool(result.get("stale", false)):
+		return
+	if _case_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Dictionary:
+		_emit_case_error(502, "INVALID_RESPONSE")
+		return
+	case_hint_received.emit(payload)
+
+
+func _case_request_failed(result: Dictionary) -> bool:
+	if bool(result.get("transport_error", false)):
+		_emit_case_error(0, "CONNECTION_ERROR")
+		return true
+	var status := int(result.get("status", 0))
+	if status < 200 or status >= 300:
+		var message := SafeText.text(result.get("message"), "HTTP_%d" % status)
+		_emit_case_error(status, message)
+		return true
+	return false
+
+
+func _emit_case_error(status: int, message: String) -> void:
+	api_error.emit(status, message)
+
+
+func _is_case_library_request_current(request_id: int) -> bool:
+	return request_id == _case_library_request_id
+
+
+func _is_case_detail_request_current(request_id: int) -> bool:
+	return request_id == _case_detail_request_id
+
+
+func _is_case_hint_request_current(request_id: int) -> bool:
+	return request_id == _case_hint_request_id
+
+
+func _invalidate_case_requests() -> void:
+	_case_library_request_id += 1
+	_case_detail_request_id += 1
+	_case_hint_request_id += 1
+
+
+func _is_case_request_current(scope: String, request_id: int) -> bool:
+	match scope:
+		"case_library":
+			return _is_case_library_request_current(request_id)
+		"case_detail":
+			return _is_case_detail_request_current(request_id)
+		"case_hint":
+			return _is_case_hint_request_current(request_id)
+	return true
+
+
+func validate_case(_case_id: String, _positions: Array) -> void:
+	_not_implemented("validate_case")
+
+
+func load_user_stats() -> void:
+	_not_implemented("load_user_stats")
+
+
+func load_user_achievements() -> void:
+	_not_implemented("load_user_achievements")
+
+
+func load_ranking(_limit: int = 10) -> void:
+	_not_implemented("load_ranking")
+
+
+func set_tutorial_completed(_completed: bool) -> void:
+	_not_implemented("set_tutorial_completed")
+
+
+# --- Authentication (Keycloak device authorization grant) --------------------
+
+
+## Starts the RFC 8628 flow: POST /auth/device, then poll the token endpoint.
+## The device_code stays in this object; only the user_code and the
+## verification URIs reach the UI.
+func start_device_login() -> void:
+	cancel_device_login()
+	_device_generation += 1
+	var generation := _device_generation
+	_device_polling = true
+	var client_id := _client_id_value()
+	if client_id.is_empty() or AppConfig.keycloak_base().is_empty():
+		_fail_device_login(generation, "not_configured")
+		return
+	var payload := _encode_form({"client_id": client_id, "scope": DEVICE_SCOPE})
+	var http := _new_device_http()
+	_device_http = http
+	var error := http.request(
+		AppConfig.device_auth_url(), _form_headers(), HTTPClient.METHOD_POST, payload
+	)
+	if error != OK:
+		_fail_device_login(generation, "connection_error")
+		return
+	http.request_completed.connect(_on_device_start_completed.bind(generation), CONNECT_ONE_SHOT)
+
+
+func _on_device_start_completed(
+	result_code: int,
+	status: int,
+	_headers: PackedStringArray,
+	body: PackedByteArray,
+	generation: int
+) -> void:
+	if generation != _device_generation:
+		return
+	_discard_device_http()
+	if result_code != HTTPRequest.RESULT_SUCCESS:
+		_fail_device_login(generation, "connection_error")
+		return
+	var data: Variant = _parse_body(body)
+	if status < 200 or status >= 300 or not (data is Dictionary):
+		_fail_device_login(generation, "server_error")
+		return
+	var payload: Dictionary = data
+	var code := SafeText.text(payload.get("device_code"), "")
+	var user_code := SafeText.text(payload.get("user_code"), "")
+	var verification_uri := SafeText.text(payload.get("verification_uri"), "")
+	var complete_uri := SafeText.text(payload.get("verification_uri_complete"), "")
+	if code.is_empty() or user_code.is_empty() or verification_uri.is_empty():
+		_fail_device_login(generation, "invalid_response")
+		return
+	if not AppConfig.is_allowed_verification_url(verification_uri):
+		_fail_device_login(generation, "unsafe_url")
+		return
+	if not complete_uri.is_empty() and not AppConfig.is_allowed_verification_url(complete_uri):
+		complete_uri = ""
+	var expires_in := int(float(payload.get("expires_in", 0)))
+	if expires_in <= 0:
+		expires_in = DEVICE_DEFAULT_EXPIRES_IN
+	_device_code = code
+	_device_expires_at = Time.get_unix_time_from_system() + float(expires_in)
+	_device_interval = maxi(
+		int(float(payload.get("interval", DEVICE_MIN_INTERVAL))), DEVICE_MIN_INTERVAL
+	)
+	device_auth_code_ready.emit(
+		{
+			"user_code": user_code,
+			"verification_uri": verification_uri,
+			"verification_uri_complete": complete_uri,
+			"expires_in": expires_in,
+			"interval": _device_interval,
+		}
+	)
+	_schedule_device_poll(generation)
+
+
+func _schedule_device_poll(generation: int) -> void:
+	await get_tree().create_timer(float(_device_interval)).timeout
+	if not _device_polling or generation != _device_generation:
+		return
+	if Time.get_unix_time_from_system() >= _device_expires_at:
+		_fail_device_login(generation, "expired_token")
+		return
+	_issue_device_poll(generation)
+
+
+func _issue_device_poll(generation: int) -> void:
+	if _device_code.is_empty():
+		_fail_device_login(generation, "invalid_response")
+		return
+	var payload := _encode_form(
+		{
+			"grant_type": DEVICE_GRANT_TYPE,
+			"client_id": _client_id_value(),
+			"device_code": _device_code,
+		}
+	)
+	var http := _new_device_http()
+	_device_http = http
+	var error := http.request(
+		AppConfig.token_url(), _form_headers(), HTTPClient.METHOD_POST, payload
+	)
+	if error != OK:
+		_fail_device_login(generation, "connection_error")
+		return
+	http.request_completed.connect(_on_device_poll_completed.bind(generation), CONNECT_ONE_SHOT)
+
+
+func _on_device_poll_completed(
+	result_code: int,
+	status: int,
+	_headers: PackedStringArray,
+	body: PackedByteArray,
+	generation: int
+) -> void:
+	if generation != _device_generation:
+		return
+	_discard_device_http()
+	if result_code != HTTPRequest.RESULT_SUCCESS:
+		_fail_device_login(generation, "connection_error")
+		return
+	var data: Variant = _parse_body(body)
+	if status == 200 and data is Dictionary:
+		_complete_device_login(generation, data)
+		return
+	var error_code := ""
+	if data is Dictionary:
+		var error_payload: Dictionary = data
+		error_code = str(error_payload.get("error", "")).strip_edges().to_lower()
+	match error_code:
+		"authorization_pending":
+			device_auth_notice.emit("authorization_pending")
+			_schedule_device_poll(generation)
+		"slow_down":
+			_device_interval += DEVICE_SLOW_DOWN_STEP
+			device_auth_notice.emit("slow_down")
+			_schedule_device_poll(generation)
+		"expired_token":
+			_fail_device_login(generation, "expired_token")
+		"access_denied":
+			_fail_device_login(generation, "access_denied")
+		_:
+			_fail_device_login(
+				generation, "server_error" if status >= 500 else "invalid_response"
+			)
+
+
+## Stores the tokens in memory, loads the profile and tells the screens.
+func _complete_device_login(generation: int, data: Dictionary) -> void:
+	if generation != _device_generation:
+		return
+	if not _store_tokens(data):
+		_fail_device_login(generation, "invalid_response")
+		return
+	_device_polling = false
+	_device_code = ""
+	_device_expires_at = 0.0
+	_device_interval = DEVICE_MIN_INTERVAL
+	var profile := await _fetch_current_user(false)
+	if generation != _device_generation:
+		return
+	if not profile.is_empty():
+		profile_loaded.emit(profile)
+	auth_login_succeeded.emit(profile)
+
+
+func _store_tokens(data: Dictionary) -> bool:
+	var new_access := str(data.get("access_token", "")).strip_edges()
+	if new_access.is_empty():
+		return false
+	access_token = new_access
+	var new_refresh := str(data.get("refresh_token", "")).strip_edges()
+	if not new_refresh.is_empty():
+		_refresh_token = new_refresh
+	var expires_in := float(data.get("expires_in", 0))
+	_access_expires_at = (
+		(Time.get_unix_time_from_system() + expires_in) if expires_in > 0.0 else 0.0
+	)
+	_client_id = _client_id_value()
+	_dev_session = false
+	_session_generation += 1
+	return true
+
+
+## Stops the timer, aborts the in-flight request and forgets the device_code.
+func cancel_device_login() -> void:
+	_device_generation += 1
+	_device_polling = false
+	_device_code = ""
+	_device_expires_at = 0.0
+	_device_interval = DEVICE_MIN_INTERVAL
+	_abort_device_http()
+
+
+func is_device_login_active() -> bool:
+	return _device_polling
+
+
+func _fail_device_login(generation: int, code: String) -> void:
+	if generation != _device_generation:
+		return
+	_device_polling = false
+	_device_code = ""
+	_device_expires_at = 0.0
+	_device_interval = DEVICE_MIN_INTERVAL
+	_abort_device_http()
+	device_auth_failed.emit(code)
+
+
+func _new_device_http() -> HTTPRequest:
+	_discard_device_http()
+	var http := HTTPRequest.new()
+	http.timeout = AppConfig.http_timeout()
+	add_child(http)
+	return http
+
+
+func _discard_device_http() -> void:
+	if is_instance_valid(_device_http):
+		_device_http.queue_free()
+	_device_http = null
+
+
+func _abort_device_http() -> void:
+	if is_instance_valid(_device_http):
+		_device_http.cancel_request()
+		_device_http.queue_free()
+	_device_http = null
+
+
+func _form_headers() -> PackedStringArray:
+	return PackedStringArray(
+		["Content-Type: application/x-www-form-urlencoded", "Accept: application/json"]
+	)
+
+
+func _client_id_value() -> String:
+	if not _client_id.is_empty():
+		return _client_id
+	return AppConfig.client_id()
+
+
+## Saves name and avatar together after the "Complete your profile" step:
+## PUT /usuarios/users/me {"name": ..., "avatar": ...}. The backend accepts a
+## name up to 100 characters and an avatar up to 255; the name is mandatory.
+## Emits auth_registered with the updated profile on success.
+func update_profile(name: String, avatar: String) -> void:
+	_update_profile_async(name, avatar)
+
+
+func _update_profile_async(name: String, avatar: String) -> void:
+	var safe_name := name.strip_edges()
+	var safe_avatar := avatar.strip_edges()
+	if safe_avatar.is_empty():
+		safe_avatar = DEFAULT_AVATAR_PATH
+	if (
+		safe_name.is_empty()
+		or safe_name.length() > PROFILE_NAME_MAX_LENGTH
+		or safe_avatar.length() > PROFILE_AVATAR_MAX_LENGTH
+	):
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var session_generation := _session_generation
+	var result := await _api_request(
+		HTTPClient.METHOD_PUT,
+		"/usuarios/users/me",
+		{},
+		{"name": safe_name, "avatar": safe_avatar},
+		"error"
+	)
+	if session_generation != _session_generation:
+		return
+	if bool(result.get("transport_error", false)):
+		api_error.emit(0, "CONNECTION_ERROR")
+		return
+	var status := int(result.get("status", 0))
+	if status == 401:
+		api_error.emit(401, "UNAUTHORIZED")
+		return
+	if status < 200 or status >= 300:
+		api_error.emit(status, str(result.get("message", _stable_code(status))))
+		return
+	var data: Variant = result.get("data", {})
+	var profile: Dictionary = data if data is Dictionary else {}
+	profile_loaded.emit(profile)
+	auth_registered.emit(profile)
+
+
+## Kept for compatibility with the avatar-only flow. New screens should call
+## update_profile() so the name and avatar are saved in one request.
+func update_avatar(avatar_path: String) -> void:
+	_update_avatar_async(avatar_path)
+
+
+func _update_avatar_async(avatar_path: String) -> void:
+	var path := avatar_path.strip_edges()
+	if path.is_empty():
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var session_generation := _session_generation
+	var result := await _api_request(
+		HTTPClient.METHOD_PUT, "/usuarios/users/me", {}, {"avatar": path}, "error"
+	)
+	if session_generation != _session_generation:
+		return
+	if bool(result.get("transport_error", false)):
+		api_error.emit(0, "CONNECTION_ERROR")
+		return
+	var status := int(result.get("status", 0))
+	if status == 401:
+		api_error.emit(401, "UNAUTHORIZED")
+		return
+	if status < 200 or status >= 300:
+		api_error.emit(status, str(result.get("message", _stable_code(status))))
+		return
+	var data: Variant = result.get("data", {})
+	var profile: Dictionary = data if data is Dictionary else {}
+	profile_loaded.emit(profile)
+	auth_registered.emit(profile)
+
+
+## Kept for compatibility with the screens written for M1/M2: the client no
+## longer handles passwords, so both entry points start the device flow.
+func login(_email: String, _password: String) -> void:
+	start_device_login()
+
+
+func register_user(
+	_username: String, _email: String, _password: String, _avatar: String
+) -> void:
+	start_device_login()
+
+
+func start_timed_match(_case_id: String, _time_limit_seconds: int) -> void:
+	_not_implemented("start_timed_match")
+
+
+func finish_timed_match(_match_id: String, _payload: Dictionary) -> void:
+	_not_implemented("finish_timed_match")
+
+
+func create_versus_match(_case_id: String) -> void:
+	_not_implemented("create_versus_match")
+
+
+func join_versus_match(_match_id: String) -> void:
+	_not_implemented("join_versus_match")
+
+
+func load_open_versus_matches() -> void:
+	_not_implemented("load_open_versus_matches")
+
+
+func update_versus_progress(_match_id: String, _progress: float) -> void:
+	_not_implemented("update_versus_progress")
+
+
+func load_versus_progress(_match_id: String) -> void:
+	_not_implemented("load_versus_progress")
+
+
+func submit_versus_solution(_match_id: String, _payload: Dictionary) -> void:
+	_not_implemented("submit_versus_solution")
+
+
+func _not_implemented(method_name: String) -> void:
+	push_warning("APIService.%s: not implemented yet" % method_name)
+	feature_unavailable.emit(method_name)
+
+
+# --- HTTP core ---------------------------------------------------------------
+
+
+func _api_request(
+	method: int,
+	path: String,
+	query: Dictionary,
+	body: Variant,
+	error_key: String,
+	request_scope: String = "",
+	request_id: int = -1
+) -> Dictionary:
+	if not _is_case_request_current(request_scope, request_id):
+		return {"stale": true}
+	if access_token.is_empty():
+		return _session_required()
+	await _refresh_if_needed()
+	if not _is_case_request_current(request_scope, request_id):
+		return {"stale": true}
+	if access_token.is_empty():
+		return {
+			"status": 401,
+			"data": null,
+			"code": "UNAUTHORIZED",
+			"message": "UNAUTHORIZED",
+			"transport_error": false,
+		}
+
+	var payload := "" if body == null else JSON.stringify(body)
+	var result := await _send(
+		method,
+		_build_url(path, query),
+		payload,
+		error_key,
+		true,
+		"application/json",
+		request_scope.is_empty()
+	)
+	if (
+		int(result.get("status", 0)) == 401
+		and not _refresh_token.is_empty()
+		and _is_case_request_current(request_scope, request_id)
+	):
+		if await _refresh_session():
+			if not _is_case_request_current(request_scope, request_id):
+				return {"stale": true}
+			result = await _send(
+				method,
+				_build_url(path, query),
+				payload,
+				error_key,
+				true,
+				"application/json",
+				request_scope.is_empty()
+			)
+	if (
+		int(result.get("status", 0)) == 401
+		and _is_case_request_current(request_scope, request_id)
+	):
+		clear_session()
+	if not _is_case_request_current(request_scope, request_id):
+		return {"stale": true}
+	if not request_scope.is_empty():
+		if bool(result.get("transport_error", false)):
+			_set_offline_mode(true)
+		elif int(result.get("status", 0)) >= 200 and int(result.get("status", 0)) < 300:
+			_set_offline_mode(false)
+	return result
+
+
+## One HTTPRequest node per request; it is freed once the signal arrives.
+func _send(
+	method: int,
+	url: String,
+	payload: String,
+	error_key: String,
+	with_auth: bool,
+	content_type: String,
+	track_offline: bool = true
+) -> Dictionary:
+	var headers := PackedStringArray()
+	if with_auth and not access_token.is_empty():
+		headers.append("Authorization: Bearer " + access_token)
+	if not content_type.is_empty() and not payload.is_empty():
+		headers.append("Content-Type: " + content_type)
+
+	var http := HTTPRequest.new()
+	http.timeout = AppConfig.http_timeout()
+	add_child(http)
+
+	var started := Time.get_ticks_msec()
+	var error := http.request(url, headers, method, payload)
+	if error != OK:
+		http.queue_free()
+		return _transport_failure(track_offline)
+
+	var completed: Array = await http.request_completed
+	http.queue_free()
+	last_request_ms = Time.get_ticks_msec() - started
+
+	var result_code := int(completed[0])
+	var status := int(completed[1])
+	var raw_body: PackedByteArray = completed[3]
+	if result_code != HTTPRequest.RESULT_SUCCESS:
+		return _transport_failure(track_offline)
+
+	var data: Variant = _parse_body(raw_body)
+	if status >= 200 and status < 300:
+		if track_offline:
+			_set_offline_mode(false)
+		return {
+			"status": status,
+			"data": data,
+			"code": "",
+			"message": "",
+			"transport_error": false,
+		}
+	return {
+		"status": status,
+		"data": data,
+		"code": _stable_code(status),
+		"message": _extract_error_message(data, error_key, status),
+		"transport_error": false,
+	}
+
+
+func _build_url(path: String, query: Dictionary) -> String:
+	var url := AppConfig.api_base() + path
+	var parts := PackedStringArray()
+	for key in query.keys():
+		var value: Variant = query[key]
+		if value == null:
+			continue
+		var text := str(value).strip_edges()
+		if text.is_empty():
+			continue
+		parts.append("%s=%s" % [String(key).uri_encode(), text.uri_encode()])
+	if not parts.is_empty():
+		url += "?" + "&".join(parts)
+	return url
+
+
+func _parse_body(bytes: PackedByteArray) -> Variant:
+	if bytes.is_empty():
+		return {}
+	var text := bytes.get_string_from_utf8()
+	if text.strip_edges().is_empty():
+		return {}
+	var json := JSON.new()
+	if json.parse(text) != OK:
+		return {}
+	if json.data == null:
+		return {}
+	return json.data
+
+
+func _extract_error_message(data: Variant, error_key: String, status: int) -> String:
+	if data is Dictionary:
+		var candidates: Array[String] = []
+		if not error_key.is_empty():
+			candidates.append(error_key)
+		for key in ERROR_KEYS:
+			if key != error_key:
+				candidates.append(key)
+		var machine_code := ""
+		for key in candidates:
+			if not data.has(key):
+				continue
+			var text := _flatten_message(data[key])
+			if text.is_empty():
+				continue
+			if _looks_like_machine_code(text):
+				if machine_code.is_empty():
+					machine_code = text
+				continue
+			return text.left(MAX_ERROR_LENGTH)
+		if not machine_code.is_empty():
+			return machine_code
+	return _stable_code(status)
+
+
+## Gateway errors carry {"error":"forbidden","message":"Ruta de uso interno"}:
+## the symbolic value is useful as a fallback, never as the player-facing text.
+func _looks_like_machine_code(text: String) -> bool:
+	if text.is_empty() or text.length() > 40:
+		return false
+	for index in text.length():
+		var code := text.unicode_at(index)
+		var is_lower := code >= 97 and code <= 122
+		var is_digit := code >= 48 and code <= 57
+		if not (is_lower or is_digit or code == 95):
+			return false
+	return true
+
+
+func _flatten_message(value: Variant) -> String:
+	if value is String:
+		return (value as String).strip_edges()
+	if value is Array:
+		var parts := PackedStringArray()
+		for item in value:
+			var text := _flatten_message(item)
+			if not text.is_empty():
+				parts.append(text)
+		return "; ".join(parts).strip_edges()
+	if value is Dictionary:
+		for key in ERROR_KEYS:
+			if (value as Dictionary).has(key):
+				var inner := _flatten_message(value[key])
+				if not inner.is_empty():
+					return inner
+	return ""
+
+
+func _stable_code(status: int) -> String:
+	match status:
+		400:
+			return "BAD_REQUEST"
+		401:
+			return "UNAUTHORIZED"
+		403:
+			return "FORBIDDEN"
+		404:
+			return "NOT_FOUND"
+		409:
+			return "CONFLICT"
+		422:
+			return "UNPROCESSABLE_ENTITY"
+	if status >= 500:
+		return "SERVER_ERROR"
+	return "HTTP_%d" % status
+
+
+func _session_required() -> Dictionary:
+	return {
+		"status": 401,
+		"data": null,
+		"code": "SESSION_REQUIRED",
+		"message": "SESSION_REQUIRED",
+		"transport_error": false,
+	}
+
+
+func _transport_failure(track_offline: bool = true) -> Dictionary:
+	if track_offline:
+		_set_offline_mode(true)
+	return {
+		"status": 0,
+		"data": null,
+		"code": "CONNECTION_ERROR",
+		"message": "CONNECTION_ERROR",
+		"transport_error": true,
+	}
+
+
+func _set_offline_mode(enabled: bool) -> void:
+	if offline_mode == enabled:
+		return
+	offline_mode = enabled
+	offline_mode_changed.emit(enabled)
+
+
+# --- Token refresh -----------------------------------------------------------
+
+
+func _refresh_if_needed() -> void:
+	if _refresh_token.is_empty() or _access_expires_at <= 0.0:
+		return
+	if Time.get_unix_time_from_system() < _access_expires_at - AppConfig.refresh_margin():
+		return
+	await _refresh_session()
+
+
+## Single flight: concurrent callers wait for the refresh already in progress
+## instead of starting another one. Returns false and clears the session when
+## the refresh fails; the caller reports UNAUTHORIZED.
+func _refresh_session() -> bool:
+	if _refreshing:
+		return await _refresh_finished
+	if _refresh_token.is_empty():
+		return false
+
+	_refreshing = true
+	var session_generation := _session_generation
+	var client_id := _client_id if not _client_id.is_empty() else AppConfig.client_id()
+	var form := {
+		"grant_type": "refresh_token",
+		"client_id": client_id,
+		"refresh_token": _refresh_token,
+	}
+	var result := await _send(
+		HTTPClient.METHOD_POST,
+		_token_url(),
+		_encode_form(form),
+		"error",
+		false,
+		"application/x-www-form-urlencoded"
+	)
+
+	var success := false
+	# A logout (or a failed session) while the request was in flight bumped the
+	# generation: never restore tokens for a session that no longer exists.
+	if session_generation == _session_generation:
+		if int(result.get("status", 0)) == 200 and result.get("data") is Dictionary:
+			var data: Dictionary = result["data"]
+			var new_access := str(data.get("access_token", "")).strip_edges()
+			if not new_access.is_empty():
+				access_token = new_access
+				var new_refresh := str(data.get("refresh_token", "")).strip_edges()
+				if not new_refresh.is_empty():
+					_refresh_token = new_refresh
+				var expires_in := float(data.get("expires_in", 0))
+				_access_expires_at = (
+					Time.get_unix_time_from_system() + expires_in if expires_in > 0.0 else 0.0
+				)
+				success = true
+		if not success:
+			clear_session()
+
+	_refreshing = false
+	_refresh_finished.emit(success)
+	return success
+
+
+func _token_url() -> String:
+	return AppConfig.token_url()
+
+
+func _encode_form(fields: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for key in fields.keys():
+		parts.append(
+			"%s=%s" % [String(key).uri_encode(), str(fields[key]).uri_encode()]
+		)
+	return "&".join(parts)

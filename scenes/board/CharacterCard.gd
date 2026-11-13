@@ -6,8 +6,10 @@ const GOLD := Color("#F39C12")
 const CRIMSON := Color("#E74C3C")
 const PANEL := Color("#2A2A32")
 const VISUAL_CATALOG := preload("res://data/case_visual_catalog.gd")
+const SafeText := preload("res://core/SafeText.gd")
 
 var character_data: Dictionary = {}
+var _selected: bool = false
 
 @onready var portrait: TextureRect = $Margin/Content/Portrait
 @onready var name_label: Label = $Margin/Content/Details/Name
@@ -32,31 +34,39 @@ func _ready() -> void:
 	UIManager.bind_hover(self)
 	if not character_data.is_empty():
 		_apply_character_data()
+	set_selected(_selected)
 
 
 func setup(dto: Dictionary) -> void:
 	character_data = dto.duplicate(true)
 	if is_node_ready():
 		_apply_character_data()
+	set_selected(_selected)
+
+
+func set_selected(selected: bool) -> void:
+	_selected = selected
+	if is_node_ready():
+		self_modulate = Color("#F39C12") if _selected else Color.WHITE
 
 
 func _apply_character_data() -> void:
-	var character_id := str(character_data.get("id", ""))
-	var supplied_path := str(
-		character_data.get("texturePath", character_data.get("texture_path", ""))
+	var character_id := SafeText.text(character_data.get("id"), "")
+	var supplied_path := SafeText.text(
+		character_data.get("texturePath"), SafeText.text(character_data.get("texture_path"), "")
 	)
-	var visual_id := str(character_data.get("visualId", ""))
+	var visual_id := SafeText.text(character_data.get("visualId"), "")
 	portrait.texture = portrait_for(character_id, supplied_path, visual_id)
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	name_label.text = str(character_data.get("name", tr("CHARACTER_UNKNOWN")))
-	var role := str(character_data.get("role", "SUSPECT")).to_upper()
+	name_label.text = SafeText.text(character_data.get("name"), tr("CHARACTER_UNKNOWN"))
+	var role := SafeText.text(character_data.get("role"), "SUSPECT").to_upper()
 	role_label.text = tr("CHARACTER_VICTIM") if role == "VICTIM" else tr("CHARACTER_SUSPECT")
 	role_label.add_theme_color_override(
 		"font_color", CRIMSON if role == "VICTIM" else Color("#D0CFD4")
 	)
-	tooltip_text = str(character_data.get("description", ""))
+	tooltip_text = SafeText.text(character_data.get("description"), "")
 
 
 static func portrait_for(
