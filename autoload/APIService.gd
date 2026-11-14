@@ -91,6 +91,7 @@ var offline_mode: bool = false
 var selected_case: Dictionary = {}
 var selected_mode: String = "classic"
 var classic_match_id: String = ""
+var account_level: int = 1
 
 ## Duration of the last completed request, in milliseconds. Useful for
 ## diagnostics; it carries no payload data.
@@ -139,6 +140,7 @@ func clear_session() -> void:
 	current_user_id = ""
 	_dev_session = false
 	classic_match_id = ""
+	account_level = 1
 
 
 ## Logout is local-first: the session is cleared immediately, the player state
@@ -274,6 +276,30 @@ func _fetch_current_user(report_errors: bool) -> Dictionary:
 func load_case_library(category: String = "", difficulty: String = "") -> void:
 	_case_library_request_id += 1
 	_load_case_library_async(category, difficulty, _case_library_request_id)
+
+
+func load_user_stats() -> void:
+	_load_user_stats_async()
+
+
+func _load_user_stats_async() -> void:
+	var result := await _api_request(
+		HTTPClient.METHOD_GET, "/usuarios/users/me/stats", {}, null, "message"
+	)
+	if bool(result.get("transport_error", false)):
+		api_error.emit(0, "CONNECTION_ERROR")
+		return
+	var status := int(result.get("status", 0))
+	if status < 200 or status >= 300:
+		api_error.emit(status, str(result.get("message", _stable_code(status))))
+		return
+	var data: Variant = result.get("data", null)
+	if not data is Dictionary:
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	var stats: Dictionary = data
+	account_level = maxi(1, SafeText.integer(stats.get("level"), 1))
+	profile_stats_loaded.emit(stats)
 
 
 func _load_case_library_async(category: String, difficulty: String, request_id: int) -> void:
@@ -494,10 +520,6 @@ func _new_uuid() -> String:
 		bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
 		bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
 	]
-
-
-func load_user_stats() -> void:
-	_not_implemented("load_user_stats")
 
 
 func load_user_achievements() -> void:
