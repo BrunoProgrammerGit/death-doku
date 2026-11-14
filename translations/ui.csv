@@ -112,6 +112,8 @@ CASES_MODE_SELECTED,Modo seleccionado,Mode selected
 CASES_MODE_TIMED,Contrarreloj,Time trial
 CASES_MODE_VERSUS,Versus,Versus
 CASES_OPEN,Abrir caso,Open case
+CASES_LOCKED,Bloqueado,Locked
+CASES_LEVEL_REQUIRED,Nivel requerido,Required level
 CASES_TIMED,Contrarreloj,Time trial
 CASES_TITLE,EXPEDIENTES,CASE FILES
 CASES_UNTITLED,Caso sin título,Untitled case

@@ -24,6 +24,7 @@ var _status: Label
 var _auth_modal: Window
 var _tutorial_dialog: AcceptDialog
 var _cases_loading := false
+var _case_summaries: Array = []
 
 
 func _ready() -> void:
@@ -32,7 +33,9 @@ func _ready() -> void:
 	APIService.auth_logged_out.connect(_on_logged_out)
 	APIService.api_error.connect(_on_api_error)
 	APIService.feature_unavailable.connect(_on_feature_unavailable)
+	APIService.profile_stats_loaded.connect(_on_profile_stats_loaded)
 	_cases_loading = true
+	APIService.load_user_stats()
 	APIService.load_case_library()
 
 
@@ -45,6 +48,8 @@ func _exit_tree() -> void:
 		APIService.api_error.disconnect(_on_api_error)
 	if APIService.feature_unavailable.is_connected(_on_feature_unavailable):
 		APIService.feature_unavailable.disconnect(_on_feature_unavailable)
+	if APIService.profile_stats_loaded.is_connected(_on_profile_stats_loaded):
+		APIService.profile_stats_loaded.disconnect(_on_profile_stats_loaded)
 
 
 func _build_interface() -> void:
@@ -158,17 +163,27 @@ func _load_filtered_cases(_selected_index: int = 0) -> void:
 
 func _on_cases_loaded(case_summaries: Array) -> void:
 	_cases_loading = false
+	_case_summaries = case_summaries.duplicate(true)
+	_render_case_summaries()
+
+
+func _on_profile_stats_loaded(_stats: Dictionary) -> void:
+	if not _case_summaries.is_empty():
+		_render_case_summaries()
+
+
+func _render_case_summaries() -> void:
 	for child in _case_list.get_children():
 		child.queue_free()
-	if case_summaries.is_empty():
+	if _case_summaries.is_empty():
 		_status.text = tr("CASES_EMPTY")
 		return
 	_status.text = (
 		tr("OFFLINE_DEMO_STATUS")
 		if APIService.offline_mode
-		else "%d %s" % [case_summaries.size(), tr("CASES_COUNT")]
+		else "%d %s" % [_case_summaries.size(), tr("CASES_COUNT")]
 	)
-	for summary: Variant in case_summaries:
+	for summary: Variant in _case_summaries:
 		if not summary is Dictionary:
 			continue
 		_case_list.add_child(_case_row(summary))
@@ -205,7 +220,14 @@ func _case_row(summary: Dictionary) -> Control:
 	details.add_child(metadata)
 	content.add_child(_difficulty_badge(SafeText.text(summary.get("difficulty"), "")))
 	var open_button := _button(tr("CASES_OPEN"))
-	open_button.pressed.connect(_open_case.bind(summary))
+	var required_level := SafeText.integer(summary.get("requiredLevel"), 1)
+	var locked := required_level > APIService.account_level
+	if locked:
+		open_button.text = tr("CASES_LOCKED")
+		open_button.disabled = true
+		open_button.tooltip_text = "%s: %d" % [tr("CASES_LEVEL_REQUIRED"), required_level]
+	else:
+		open_button.pressed.connect(_open_case.bind(summary))
 	open_button.custom_minimum_size = Vector2(116, 42)
 	content.add_child(open_button)
 	var separator := HSeparator.new()
