@@ -8,6 +8,8 @@ const SURFACE_HIGH := Color("#252a35")
 const TEXT := Color("#dee2f1")
 const MUTED := Color("#d4c4af")
 const RED := Color("#ffb3ad")
+const MAIN_MENU_BACKGROUND: Texture2D = preload("res://Imagenes/Fondo.png")
+const MENU_BUTTON_SIZE := Vector2(340, 54)
 
 var status_label: Label
 var main_buttons: Array[Button] = []
@@ -40,11 +42,20 @@ func _apply_html_fonts() -> void:
 	self.theme = theme
 
 func _build_interface() -> void:
-	var background := ColorRect.new()
-	background.color = BG
+	var background := TextureRect.new()
+	background.name = "BackgroundImage"
+	background.texture = MAIN_MENU_BACKGROUND
+	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(background)
+
+	var background_tint := ColorRect.new()
+	background_tint.color = Color(BG, 0.16)
+	background_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	background_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(background_tint)
 
 	var glow_texture := GradientTexture2D.new()
 	glow_texture.width = 900
@@ -92,9 +103,10 @@ func _build_interface() -> void:
 
 func _build_top_bar() -> Control:
 	var header := PanelContainer.new()
+	header.name = "TopBar"
 	header.custom_minimum_size.y = 70
 	var header_style := StyleBoxFlat.new()
-	header_style.bg_color = Color("#090e18")
+	header_style.bg_color = Color.TRANSPARENT
 	header_style.content_margin_left = 28
 	header_style.content_margin_right = 28
 	header_style.content_margin_top = 3
@@ -113,33 +125,12 @@ func _build_top_bar() -> Control:
 	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bar.add_child(brand)
 
-	var nav := HBoxContainer.new()
-	nav.add_theme_constant_override("separation", 4)
-	for item: String in ["MENU_NAV_DOSSIER", "MENU_NAV_ARCHIVES", "MENU_NAV_FORENSICS", "MENU_NAV_CONFIG"]:
-		var button := _make_text_button(tr(item), item == "MENU_NAV_DOSSIER")
-		if item == "MENU_NAV_CONFIG":
-			button.pressed.connect(_show_message.bind(tr("MENU_CONFIG_MESSAGE")))
-		nav.add_child(button)
-	bar.add_child(nav)
-
-	var terminal := Label.new()
-	terminal.text = "  " + tr("MENU_TERMINAL_ONLINE") + "  "
-	terminal.add_theme_font_size_override("font_size", 11)
-	terminal.add_theme_color_override("font_color", GOLD_DARK)
-	bar.add_child(terminal)
-
-	var language := Label.new()
-	language.text = "  ◉ ES  "
-	language.add_theme_font_size_override("font_size", 11)
-	language.add_theme_color_override("font_color", MUTED)
-	bar.add_child(language)
-
 	return header
 
 func _build_menu() -> VBoxContainer:
 	var menu := VBoxContainer.new()
-	menu.custom_minimum_size.x = 410
-	menu.add_theme_constant_override("separation", 16)
+	menu.custom_minimum_size.x = MENU_BUTTON_SIZE.x
+	menu.add_theme_constant_override("separation", 14)
 
 	var logo := HBoxContainer.new()
 	logo.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -220,23 +211,13 @@ func _build_action_cluster() -> VBoxContainer:
 func _make_menu_button(label_text: String, color: Color, font_color: Color) -> Button:
 	var button := Button.new()
 	button.text = label_text
-	button.custom_minimum_size = Vector2(410, 58)
+	button.custom_minimum_size = MENU_BUTTON_SIZE
 	button.add_theme_font_size_override("font_size", 17)
 	button.add_theme_color_override("font_color", font_color)
 	button.add_theme_color_override("font_hover_color", GOLD)
 	button.add_theme_stylebox_override("normal", _stylebox(color, 26, Color("#504535")))
 	button.add_theme_stylebox_override("hover", _stylebox(SURFACE_HIGH, 26, GOLD))
 	button.add_theme_stylebox_override("pressed", _stylebox(color.darkened(0.15), 26, GOLD))
-	return button
-
-func _make_text_button(label_text: String, active: bool) -> Button:
-	var button := Button.new()
-	button.text = label_text
-	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	button.add_theme_font_size_override("font_size", 11)
-	button.add_theme_color_override("font_color", GOLD if active else MUTED)
-	button.add_theme_stylebox_override("normal", _stylebox(SURFACE_HIGH if active else Color.TRANSPARENT, 4, Color.TRANSPARENT))
-	button.add_theme_stylebox_override("hover", _stylebox(SURFACE_HIGH, 4, Color.TRANSPARENT))
 	return button
 
 func _stylebox(color: Color, radius: int, border_color: Color) -> StyleBoxFlat:

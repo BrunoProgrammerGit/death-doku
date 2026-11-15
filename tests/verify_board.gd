@@ -2,6 +2,7 @@ extends SceneTree
 
 const TestSupport = preload("res://tests/TestSupport.gd")
 const PositionState = preload("res://scenes/board/BoardPositionState.gd")
+const VISUAL_CATALOG = preload("res://data/case_visual_catalog.gd")
 
 var _api: Node
 var _board: Node
@@ -20,6 +21,7 @@ func _run() -> void:
 	await process_frame
 	await process_frame
 	_test_position_state()
+	_test_updated_visual_assets()
 	await _test_board_dimensions()
 	await _test_case_visuals_and_interaction()
 	await _test_case_reset()
@@ -50,6 +52,23 @@ func _test_position_state() -> void:
 	TestSupport.check(state.character_at(2, 1) == "character-a", "same-case configuration preserves positions")
 	state.configure("state-b", 2, 3, {"0:0": true})
 	TestSupport.check(state.export_payload().get("positions", []).is_empty(), "different case resets positions")
+
+
+func _test_updated_visual_assets() -> void:
+	var asset_ids := [
+		"obstacle.carpet", "obstacle.carpet.double", "obstacle.bush", "obstacle.box",
+		"obstacle.car", "obstacle.car.double", "obstacle.bookcase", "obstacle.statue",
+		"obstacle.table", "obstacle.table.double", "obstacle.plant", "obstacle.armchair",
+		"obstacle.television", "character.man.hombre1", "character.man.hombre2",
+		"character.man.hombre3", "character.man.hombre4", "character.man.hombre5",
+		"character.woman.mujer1", "character.woman.mujer2", "character.woman.mujer3",
+		"character.woman.mujer4", "character.woman.mujer5"
+	]
+	for asset_id: String in asset_ids:
+		TestSupport.check(
+			VISUAL_CATALOG.texture_for(asset_id) != null,
+			"backend visual ID %s resolves to an imported texture" % asset_id
+		)
 
 
 func _test_board_dimensions() -> void:
