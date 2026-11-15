@@ -34,6 +34,7 @@ func _run() -> void:
 	await process_frame
 
 	await _test_safe_text()
+	await _test_main_menu_background()
 	await _test_translations()
 	await _test_auth_modal_states()
 	await _test_auth_modal_real_flow()
@@ -58,6 +59,49 @@ func _spawn(path: String) -> Node:
 	await process_frame
 	await process_frame
 	return node
+
+
+func _test_main_menu_background() -> void:
+	var menu := await _spawn("res://scenes/main_menu/main_menu.tscn")
+	var background := menu.get_node_or_null("BackgroundImage") as TextureRect
+	TestSupport.check(
+		background != null
+			and background.texture != null
+			and background.texture.resource_path == "res://Imagenes/Fondo.png",
+		"main menu uses the investigation background image"
+	)
+	if background != null:
+		TestSupport.check(
+			background.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED,
+			"main menu background fills the viewport without distortion"
+		)
+	var top_bar := menu.find_child("TopBar", true, false) as PanelContainer
+	var top_bar_style := top_bar.get_theme_stylebox("panel") as StyleBoxFlat if top_bar != null else null
+	TestSupport.check(
+		top_bar_style != null and is_zero_approx(top_bar_style.bg_color.a),
+		"main navigation bar is transparent"
+	)
+	TestSupport.check(
+		top_bar != null and top_bar.find_children("*", "Button", true, false).is_empty(),
+		"top navigation buttons are removed"
+	)
+	var top_bar_labels: Array = []
+	if top_bar != null:
+		top_bar_labels = top_bar.find_children("*", "Label", true, false)
+	TestSupport.check(
+		top_bar_labels.size() == 1
+			and (top_bar_labels[0] as Label).text == "DEATHDOKU",
+		"top bar only shows the game brand"
+	)
+	var buttons: Array = menu.get("main_buttons")
+	var button_sizes_match := not buttons.is_empty()
+	for button_value in buttons:
+		var button := button_value as Button
+		if button == null or button.custom_minimum_size != Vector2(340, 54):
+			button_sizes_match = false
+			break
+	TestSupport.check(button_sizes_match, "center buttons fit the gray background area")
+	await _drop(menu)
 
 
 func _drop(node: Node) -> void:

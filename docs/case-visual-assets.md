@@ -32,10 +32,10 @@ that catalog and exporting the game again.
       "y": 0,
       "occupable": false,
       "type": "FIXED_OBJECT",
-      "name": "Árbol",
+      "name": "Arbusto",
       "visual": {
         "floorId": "floor.grass.center",
-        "obstacleId": "obstacle.tree.tile_0028"
+        "obstacleId": "obstacle.bush"
       }
     }
   ],
@@ -45,7 +45,7 @@ that catalog and exporting the game again.
       "name": "Elena Cruz",
       "role": "SUSPECT",
       "description": "Testigo del caso",
-      "visualId": "character.woman.tile_0082"
+      "visualId": "character.woman.mujer1"
     }
   ]
 }
@@ -68,13 +68,16 @@ respective endpoints.
 ## Available catalog IDs
 
 Use the exact IDs in `data/case_visual_catalog.gd`. Current groups include:
+The previous character and obstacle IDs have been replaced; the backend must
+send the IDs listed below for these images to render.
 
 - Floors: `floor.snow.*`, `floor.soil.*`, `floor.stone.*`, `floor.grass.*`
-- Obstacles: `obstacle.animal.*`, `obstacle.tree.*`, `obstacle.car.*`, plus
-  `obstacle.target.shooting`, `obstacle.honeycomb`,
-  `obstacle.wheelbarrow.tile_0057`, `obstacle.snowman.tile_0069`, and
-  `obstacle.well.tile_0104`
-- Characters: `character.man.*` and `character.woman.*`
+- Obstacles: `obstacle.carpet`, `obstacle.carpet.double`, `obstacle.bush`,
+  `obstacle.box`, `obstacle.car`, `obstacle.car.double`, `obstacle.bookcase`,
+  `obstacle.statue`, `obstacle.table`, `obstacle.table.double`,
+  `obstacle.plant`, `obstacle.armchair`, and `obstacle.television`
+- Characters: `character.man.hombre1` through `character.man.hombre5` and
+  `character.woman.mujer1` through `character.woman.mujer5`
 
 The repository currently has no full-scene background images. The
 `background.*` IDs in the catalog are reserved and resolve only after the
