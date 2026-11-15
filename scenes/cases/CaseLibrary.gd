@@ -1,9 +1,11 @@
 extends Control
 
-const GOLD := Color("#F39C12")
-const MUTED := Color("#D0CFD4")
-const PANEL := Color("#2A2A32")
+const GOLD := Color("#94652A")
+const MUTED := Color("#625E58")
+const INK := Color("#222222")
 const SafeText := preload("res://core/SafeText.gd")
+const OfflineDemoCase := preload("res://data/OfflineDemoCase.gd")
+const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 const CASE_CATEGORIES := ["", "HOGAR", "OFICINAS", "TRABAJO", "TURISTICO"]
 const CASE_CATEGORY_KEYS := [
 	"CASES_ALL_CATEGORIES", "CASES_HOME", "CASES_OFFICES", "CASES_WORK", "CASES_TOURIST"
@@ -19,7 +21,8 @@ const DIFFICULTY_STYLES := {
 
 var _category_filter: OptionButton
 var _difficulty_filter: OptionButton
-var _case_list: VBoxContainer
+var _case_list: GridContainer
+var _case_scroll: ScrollContainer
 var _status: Label
 var _auth_modal: Window
 var _tutorial_dialog: AcceptDialog
@@ -28,12 +31,22 @@ var _case_summaries: Array = []
 
 
 func _ready() -> void:
+	PIXEL_UI_STYLE.apply_theme(self)
 	_build_interface()
+	get_viewport().size_changed.connect(_update_case_grid_columns)
+	call_deferred("_update_case_grid_columns")
 	APIService.case_library_loaded.connect(_on_cases_loaded)
 	APIService.auth_logged_out.connect(_on_logged_out)
 	APIService.api_error.connect(_on_api_error)
+	APIService.offline_mode_changed.connect(_on_offline_mode_changed)
 	APIService.feature_unavailable.connect(_on_feature_unavailable)
 	APIService.profile_stats_loaded.connect(_on_profile_stats_loaded)
+	_case_summaries = [OfflineDemoCase.load_summary()]
+	if _case_summaries[0].is_empty():
+		_case_summaries.clear()
+	else:
+		_render_case_summaries()
+		_status.text = tr("CASES_LOADING")
 	_cases_loading = true
 	APIService.load_user_stats()
 	APIService.load_case_library()
@@ -46,6 +59,8 @@ func _exit_tree() -> void:
 		APIService.auth_logged_out.disconnect(_on_logged_out)
 	if APIService.api_error.is_connected(_on_api_error):
 		APIService.api_error.disconnect(_on_api_error)
+	if APIService.offline_mode_changed.is_connected(_on_offline_mode_changed):
+		APIService.offline_mode_changed.disconnect(_on_offline_mode_changed)
 	if APIService.feature_unavailable.is_connected(_on_feature_unavailable):
 		APIService.feature_unavailable.disconnect(_on_feature_unavailable)
 	if APIService.profile_stats_loaded.is_connected(_on_profile_stats_loaded):
@@ -53,11 +68,7 @@ func _exit_tree() -> void:
 
 
 func _build_interface() -> void:
-	var background := ColorRect.new()
-	background.color = Color("#121214")
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(background)
+	PIXEL_UI_STYLE.add_background(self, 0.42)
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 28)
@@ -68,12 +79,17 @@ func _build_interface() -> void:
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 14)
 	margin.add_child(layout)
+	var header_panel := PanelContainer.new()
+	header_panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(10.0))
+	header_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	layout.add_child(header_panel)
 	var header := HBoxContainer.new()
-	layout.add_child(header)
+	header.add_theme_constant_override("separation", 8)
+	header_panel.add_child(header)
 	var title := Label.new()
 	title.text = tr("CASES_TITLE")
 	title.add_theme_font_size_override("font_size", 28)
-	title.add_theme_color_override("font_color", GOLD)
+	title.add_theme_color_override("font_color", INK)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var tutorial := _button(tr("UI_TUTORIAL"))
@@ -101,7 +117,11 @@ func _build_interface() -> void:
 	var filters := HBoxContainer.new()
 	filters.custom_minimum_size.x = 630
 	filters.add_theme_constant_override("separation", 10)
-	filter_scroll.add_child(filters)
+	var filter_panel := PanelContainer.new()
+	filter_panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(8.0))
+	filter_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	filter_scroll.add_child(filter_panel)
+	filter_panel.add_child(filters)
 	var category_label := _label(tr("CASES_CATEGORY"))
 	filters.add_child(category_label)
 	_category_filter = OptionButton.new()
@@ -121,7 +141,11 @@ func _build_interface() -> void:
 
 	var modes := HBoxContainer.new()
 	modes.add_theme_constant_override("separation", 8)
-	layout.add_child(modes)
+	var modes_panel := PanelContainer.new()
+	modes_panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(6.0))
+	modes_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	layout.add_child(modes_panel)
+	modes_panel.add_child(modes)
 	var classic := _button(tr("CASES_CLASSIC"))
 	classic.pressed.connect(_set_mode.bind("classic"))
 	modes.add_child(classic)
@@ -132,13 +156,16 @@ func _build_interface() -> void:
 	versus.pressed.connect(_set_mode.bind("versus"))
 	modes.add_child(versus)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	layout.add_child(scroll)
-	_case_list = VBoxContainer.new()
+	_case_scroll = ScrollContainer.new()
+	_case_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_case_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	layout.add_child(_case_scroll)
+	_case_list = GridContainer.new()
+	_case_list.name = "CaseCards"
 	_case_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_case_list.add_theme_constant_override("separation", 6)
-	scroll.add_child(_case_list)
+	_case_list.add_theme_constant_override("h_separation", 14)
+	_case_list.add_theme_constant_override("v_separation", 14)
+	_case_scroll.add_child(_case_list)
 	_status = _label(tr("CASES_LOADING"))
 	layout.add_child(_status)
 	_auth_modal = load("res://scenes/user/AuthModal.tscn").instantiate() as Window
@@ -148,6 +175,14 @@ func _build_interface() -> void:
 	_tutorial_dialog.dialog_text = tr("TUTORIAL_TEXT")
 	_tutorial_dialog.confirmed.connect(_on_tutorial_confirmed)
 	add_child(_tutorial_dialog)
+	var tutorial_label := _tutorial_dialog.get_label()
+	tutorial_label.add_theme_font_override("font", PIXEL_UI_STYLE.ui_theme().default_font)
+	tutorial_label.add_theme_color_override("font_color", INK)
+	tutorial_label.add_theme_font_size_override("font_size", 15)
+	var tutorial_ok := _tutorial_dialog.get_ok_button()
+	tutorial_ok.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
+	tutorial_ok.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
+	tutorial_ok.add_theme_color_override("font_color", INK)
 
 
 func _load_filtered_cases(_selected_index: int = 0) -> void:
@@ -168,58 +203,144 @@ func _on_cases_loaded(case_summaries: Array) -> void:
 
 
 func _on_profile_stats_loaded(_stats: Dictionary) -> void:
-	if not _case_summaries.is_empty():
+	if not _cases_loading and not _case_summaries.is_empty():
 		_render_case_summaries()
 
 
 func _render_case_summaries() -> void:
 	for child in _case_list.get_children():
 		child.queue_free()
-	if _case_summaries.is_empty():
+	var summaries_to_render := _case_summaries.duplicate(true)
+	var demo_summary := OfflineDemoCase.load_summary()
+	if not demo_summary.is_empty() and _should_include_demo_case(demo_summary):
+		var demo_id := SafeText.text(demo_summary.get("id"), "")
+		var already_listed := false
+		for summary: Variant in summaries_to_render:
+			if summary is Dictionary and SafeText.text(summary.get("id"), "") == demo_id:
+				already_listed = true
+				break
+		if not already_listed:
+			summaries_to_render.append(demo_summary)
+	if summaries_to_render.is_empty():
 		_status.text = tr("CASES_EMPTY")
 		return
 	_status.text = (
 		tr("OFFLINE_DEMO_STATUS")
 		if APIService.offline_mode
-		else "%d %s" % [_case_summaries.size(), tr("CASES_COUNT")]
+		else "%d %s" % [summaries_to_render.size(), tr("CASES_COUNT")]
 	)
-	for summary: Variant in _case_summaries:
+	for index in summaries_to_render.size():
+		var summary: Variant = summaries_to_render[index]
 		if not summary is Dictionary:
 			continue
-		_case_list.add_child(_case_row(summary))
+		var card := _case_row(summary)
+		card.modulate.a = 0.0
+		card.scale = Vector2(0.97, 0.97)
+		_case_list.add_child(card)
+		call_deferred("_animate_case_card", card, index)
+
+
+func _update_case_grid_columns() -> void:
+	if not is_instance_valid(_case_list):
+		return
+	var available_width := _case_scroll.size.x
+	if available_width <= 0.0:
+		available_width = get_viewport_rect().size.x - 56.0
+	_case_list.columns = 3 if available_width >= 1120.0 else (2 if available_width >= 720.0 else 1)
+
+
+func _animate_case_card(card: Control, index: int) -> void:
+	await get_tree().process_frame
+	if not is_instance_valid(card) or card.is_queued_for_deletion():
+		return
+	card.pivot_offset = card.size / 2.0
+	var delay := minf(index * 0.045, 0.6)
+	var tween := card.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(card, "modulate:a", 1.0, 0.24).set_delay(delay)
+	tween.tween_property(card, "scale", Vector2.ONE, 0.3).set_delay(delay).set_trans(
+		Tween.TRANS_BACK
+	).set_ease(Tween.EASE_OUT)
+
+
+func _set_case_card_hover(card: Control, hovered: bool) -> void:
+	if is_instance_valid(card):
+		card.modulate = Color("#FFF8E8") if hovered else Color.WHITE
+
+
+func _should_include_demo_case(summary: Dictionary) -> bool:
+	if APIService.offline_mode:
+		return true
+	var category_index := _category_filter.get_selected_id()
+	var difficulty_index := _difficulty_filter.get_selected_id()
+	var selected_category: String = CASE_CATEGORIES[category_index]
+	var difficulty_values: Array[String] = ["", "EASY", "MEDIUM", "HARD"]
+	return (
+		(selected_category.is_empty() or selected_category == SafeText.text(summary.get("category"), ""))
+		and (
+			difficulty_values[difficulty_index].is_empty()
+			or difficulty_values[difficulty_index] == SafeText.text(summary.get("difficulty"), "")
+		)
+	)
 
 
 func _case_row(summary: Dictionary) -> Control:
+	var panel := PanelContainer.new()
+	panel.name = "CaseCard"
+	panel.custom_minimum_size = Vector2(280, 228)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.wood_frame(8.0))
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	panel.mouse_entered.connect(_set_case_card_hover.bind(panel, true))
+	panel.mouse_exited.connect(_set_case_card_hover.bind(panel, false))
+	var paper := PanelContainer.new()
+	paper.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(10.0))
+	paper.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	panel.add_child(paper)
 	var item := VBoxContainer.new()
-	item.custom_minimum_size.y = 68
-	item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	item.add_theme_constant_override("separation", 6)
-	var content := HBoxContainer.new()
-	content.add_theme_constant_override("separation", 12)
-	content.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	item.add_child(content)
-	var details := VBoxContainer.new()
-	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	details.add_theme_constant_override("separation", 3)
-	content.add_child(details)
+	item.add_theme_constant_override("separation", 8)
+	paper.add_child(item)
+	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override("separation", 8)
+	item.add_child(heading)
+	var folder_icon := DeathDokuPixelArtIcon.new()
+	folder_icon.kind = "folder"
+	heading.add_child(folder_icon)
+	var category := _label(_category_label(SafeText.text(summary.get("category"), "")))
+	category.add_theme_font_size_override("font_size", 12)
+	category.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(category)
 	var title := _label(SafeText.text(summary.get("title"), tr("CASES_UNTITLED")))
-	title.add_theme_font_size_override("font_size", 16)
-	title.add_theme_color_override("font_color", Color("#F2F0EA"))
-	details.add_child(title)
-	var metadata := _label(
-		(
-			"%s   ·   %d × %d"
-			% [
-				_category_label(SafeText.text(summary.get("category"), "")),
-				SafeText.integer(summary.get("rows"), 0),
-				SafeText.integer(summary.get("columns"), 0)
-			]
-		)
-	)
+	title.name = "CaseTitle"
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", INK)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.custom_minimum_size.y = 48
+	item.add_child(title)
+	var separator := HSeparator.new()
+	separator.add_theme_color_override("separator_color", Color("#A58A60"))
+	item.add_child(separator)
+	var metadata_text := "%d × %d" % [
+		SafeText.integer(summary.get("rows"), 0),
+		SafeText.integer(summary.get("columns"), 0)
+	]
+	if bool(summary.get("offlineDemo", false)):
+		metadata_text += "   ·   " + tr("CASES_LOCAL_DEMO")
+	var metadata := _label(metadata_text)
 	metadata.add_theme_font_size_override("font_size", 12)
-	details.add_child(metadata)
-	content.add_child(_difficulty_badge(SafeText.text(summary.get("difficulty"), "")))
+	metadata.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	metadata.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	item.add_child(metadata)
+	var spacer := Control.new()
+	spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	item.add_child(spacer)
+	var footer := HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 8)
+	item.add_child(footer)
+	footer.add_child(_difficulty_badge(SafeText.text(summary.get("difficulty"), "")))
 	var open_button := _button(tr("CASES_OPEN"))
+	open_button.name = "OpenCase"
 	var required_level := SafeText.integer(summary.get("requiredLevel"), 1)
 	var locked := required_level > APIService.account_level
 	if locked:
@@ -228,12 +349,9 @@ func _case_row(summary: Dictionary) -> Control:
 		open_button.tooltip_text = "%s: %d" % [tr("CASES_LEVEL_REQUIRED"), required_level]
 	else:
 		open_button.pressed.connect(_open_case.bind(summary))
-	open_button.custom_minimum_size = Vector2(116, 42)
-	content.add_child(open_button)
-	var separator := HSeparator.new()
-	separator.add_theme_color_override("separator", Color("#494951"))
-	item.add_child(separator)
-	return item
+	open_button.custom_minimum_size.x = maxf(open_button.custom_minimum_size.x, 116.0)
+	footer.add_child(open_button)
+	return panel
 
 
 func _difficulty_badge(raw_difficulty: String) -> Control:
@@ -245,10 +363,10 @@ func _difficulty_badge(raw_difficulty: String) -> Control:
 	var badge := PanelContainer.new()
 	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(accent, 0.16)
-	style.border_color = Color(accent, 0.58)
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(20)
+	style.bg_color = Color("#F8F3E8")
+	style.border_color = accent.darkened(0.12)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(0)
 	style.content_margin_left = 10
 	style.content_margin_right = 10
 	style.content_margin_top = 4
@@ -298,6 +416,8 @@ func _on_api_error(status_code: int, message: String) -> void:
 		return
 	_cases_loading = false
 	if status_code == 0 or message == "CONNECTION_ERROR":
+		if _show_offline_demo_case():
+			return
 		_status.text = tr("CASES_ERROR_CONNECTION")
 	elif status_code == 401:
 		_status.text = tr("CASES_ERROR_UNAUTHORIZED")
@@ -309,6 +429,22 @@ func _on_api_error(status_code: int, message: String) -> void:
 		_status.text = tr("CASES_ERROR_SERVER")
 	else:
 		_status.text = tr("CASES_ERROR_GENERIC")
+
+
+func _show_offline_demo_case() -> bool:
+	var summary := OfflineDemoCase.load_summary()
+	if summary.is_empty():
+		return false
+	_case_summaries = [summary]
+	_render_case_summaries()
+	return true
+
+
+func _on_offline_mode_changed(enabled: bool) -> void:
+	if not enabled or not _cases_loading:
+		return
+	if _show_offline_demo_case():
+		_cases_loading = false
 
 
 ## M2 stubs keep a neutral empty state instead of painting an error.
@@ -338,24 +474,15 @@ func _category_label(category: String) -> String:
 func _button(text: String) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(120, 46)
-	button.add_theme_color_override("font_color", Color("#E6E3DD"))
+	var button_width := minf(140.0, maxf(92.0, text.length() * 7.0 + 28.0))
+	button.custom_minimum_size = Vector2(button_width, 36)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	button.add_theme_color_override("font_color", INK)
 	button.add_theme_color_override("font_hover_color", GOLD)
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = PANEL
-	normal.border_color = Color("#494951")
-	normal.set_border_width_all(1)
-	normal.set_corner_radius_all(8)
-	normal.shadow_color = Color(0, 0, 0, 0.20)
-	normal.shadow_size = 5
-	normal.shadow_offset = Vector2(0, 2)
-	var hovered := normal.duplicate() as StyleBoxFlat
-	hovered.bg_color = Color("#383840")
-	hovered.border_color = GOLD
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hovered)
-	button.add_theme_stylebox_override("pressed", hovered)
-	button.pivot_offset = Vector2(60, 23)
+	button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
+	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
+	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#E8D0A2")))
+	button.pivot_offset = Vector2(56, 18)
 	UIManager.bind_hover(button)
 	return button
 

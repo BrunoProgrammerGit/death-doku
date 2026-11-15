@@ -1,78 +1,25 @@
 extends Control
 
-const GOLD := Color("#ffc664")
-const GOLD_DARK := Color("#e5a93b")
-const BG := Color("#090e18")
-const SURFACE := Color("#171c26")
-const SURFACE_HIGH := Color("#252a35")
-const TEXT := Color("#dee2f1")
-const MUTED := Color("#d4c4af")
-const RED := Color("#ffb3ad")
-const MAIN_MENU_BACKGROUND: Texture2D = preload("res://Imagenes/Fondo.png")
-const MENU_BUTTON_SIZE := Vector2(340, 54)
+const GOLD := Color("#94652A")
+const GOLD_DARK := Color("#71491E")
+const SURFACE := Color("#F8F3E8")
+const TEXT := Color("#222222")
+const MUTED := Color("#625E58")
+const RED := Color("#9C4640")
+const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
+const MENU_BUTTON_SIZE := Vector2(320, 54)
+const MENU_TITLE_SPACING := 36.0
 
 var status_label: Label
 var main_buttons: Array[Button] = []
 
 func _ready() -> void:
-	_apply_html_fonts()
+	PIXEL_UI_STYLE.apply_theme(self)
 	_build_interface()
 	call_deferred("_animate_main_buttons")
 
-func _apply_html_fonts() -> void:
-	var theme := Theme.new()
-	var courier_prime := SystemFont.new()
-	courier_prime.font_names = PackedStringArray(["Courier Prime", "Courier New"])
-	var space_grotesk := SystemFont.new()
-	space_grotesk.font_names = PackedStringArray(["Space Grotesk", "Segoe UI"])
-	theme.set_font("font", "Label", courier_prime)
-	theme.set_font("font", "Button", space_grotesk)
-	theme.set_font("font", "PanelContainer", courier_prime)
-	theme.set_font("font", "VBoxContainer", courier_prime)
-	theme.set_font("font", "HBoxContainer", courier_prime)
-	theme.set_font_size("font_size", "Label", 13)
-	theme.set_font_size("font_size", "Button", 13)
-	theme.set_font_size("font_size", "PanelContainer", 13)
-	theme.set_font_size("font_size", "VBoxContainer", 13)
-	theme.set_font_size("font_size", "HBoxContainer", 13)
-	theme.default_font = courier_prime
-	theme.default_font_size = 13
-	theme.set_meta("ui_label_font", courier_prime)
-	theme.set_meta("ui_button_font", space_grotesk)
-	self.theme = theme
-
 func _build_interface() -> void:
-	var background := TextureRect.new()
-	background.name = "BackgroundImage"
-	background.texture = MAIN_MENU_BACKGROUND
-	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(background)
-
-	var background_tint := ColorRect.new()
-	background_tint.color = Color(BG, 0.16)
-	background_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(background_tint)
-
-	var glow_texture := GradientTexture2D.new()
-	glow_texture.width = 900
-	glow_texture.height = 700
-	glow_texture.fill = GradientTexture2D.FILL_RADIAL
-	glow_texture.fill_from = Vector2(0.5, 0.42)
-	glow_texture.fill_to = Vector2(1.0, 0.88)
-	var glow_gradient := Gradient.new()
-	glow_gradient.set_color(0, Color(0.98, 0.74, 0.3, 0.2))
-	glow_gradient.set_color(1, Color(0.12, 0.14, 0.18, 0.0))
-	glow_texture.gradient = glow_gradient
-	var glow_center := TextureRect.new()
-	glow_center.texture = glow_texture
-	glow_center.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	glow_center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	glow_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(glow_center)
+	PIXEL_UI_STYLE.add_background(self, 0.0, false)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -85,9 +32,9 @@ func _build_interface() -> void:
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 12)
 	margin.add_child(content)
-	content.add_child(_build_top_bar())
 
 	var center := CenterContainer.new()
+	center.name = "MenuCenter"
 	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	content.add_child(center)
 	center.add_child(_build_menu())
@@ -101,53 +48,29 @@ func _build_interface() -> void:
 
 	add_child(_build_action_cluster())
 
-func _build_top_bar() -> Control:
-	var header := PanelContainer.new()
-	header.name = "TopBar"
-	header.custom_minimum_size.y = 70
-	var header_style := StyleBoxFlat.new()
-	header_style.bg_color = Color.TRANSPARENT
-	header_style.content_margin_left = 28
-	header_style.content_margin_right = 28
-	header_style.content_margin_top = 3
-	header_style.content_margin_bottom = 3
-	header.add_theme_stylebox_override("panel", header_style)
-
-	var bar := HBoxContainer.new()
-	bar.custom_minimum_size.y = 64
-	bar.add_theme_constant_override("separation", 14)
-	header.add_child(bar)
-
-	var brand := Label.new()
-	brand.text = "DEATHDOKU"
-	brand.add_theme_font_size_override("font_size", 19)
-	brand.add_theme_color_override("font_color", GOLD)
-	brand.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	bar.add_child(brand)
-
-	return header
-
 func _build_menu() -> VBoxContainer:
 	var menu := VBoxContainer.new()
 	menu.custom_minimum_size.x = MENU_BUTTON_SIZE.x
 	menu.add_theme_constant_override("separation", 14)
 
+	var title_spacing := Control.new()
+	title_spacing.name = "MenuTitleSpacing"
+	title_spacing.custom_minimum_size.y = MENU_TITLE_SPACING
+	menu.add_child(title_spacing)
+
 	var logo := HBoxContainer.new()
+	logo.name = "MenuLogo"
 	logo.alignment = BoxContainer.ALIGNMENT_CENTER
 	logo.add_theme_constant_override("separation", 0)
 	var death := Label.new()
 	death.text = "DEATH"
 	death.add_theme_font_size_override("font_size", 48)
 	death.add_theme_color_override("font_color", GOLD)
-	var title_font := SystemFont.new()
-	title_font.font_names = PackedStringArray(["Courier Prime Bold", "Courier New Bold", "Courier Prime"])
-	death.add_theme_font_override("font", title_font)
 	logo.add_child(death)
 	var doku := Label.new()
 	doku.text = "DOKU"
 	doku.add_theme_font_size_override("font_size", 48)
 	doku.add_theme_color_override("font_color", TEXT)
-	doku.add_theme_font_override("font", title_font)
 	logo.add_child(doku)
 	menu.add_child(logo)
 
@@ -163,7 +86,7 @@ func _build_menu() -> VBoxContainer:
 	separator.custom_minimum_size.x = 130
 	menu.add_child(separator)
 
-	var play := _make_menu_button(tr("MENU_PLAY"), GOLD, Color("#432c00"))
+	var play := _make_menu_button(tr("MENU_PLAY"), Color("#E6C98F"), Color("#432C00"))
 	play.pressed.connect(_start_game)
 	menu.add_child(play)
 	main_buttons.append(play)
@@ -199,11 +122,11 @@ func _build_action_cluster() -> VBoxContainer:
 	for item in ["♜", "?", "⚙"]:
 		var button := Button.new()
 		button.text = item
-		button.custom_minimum_size = Vector2(50, 50)
+		button.custom_minimum_size = Vector2(44, 44)
 		button.add_theme_font_size_override("font_size", 20)
-		button.add_theme_color_override("font_color", GOLD)
-		button.add_theme_stylebox_override("normal", _stylebox(Color("#171c26"), 12, Color("#504535")))
-		button.add_theme_stylebox_override("hover", _stylebox(SURFACE_HIGH, 12, GOLD))
+		button.add_theme_color_override("font_color", TEXT)
+		button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
+		button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
 		button.pressed.connect(_show_message.bind(item))
 		actions.add_child(button)
 	return actions
@@ -215,26 +138,10 @@ func _make_menu_button(label_text: String, color: Color, font_color: Color) -> B
 	button.add_theme_font_size_override("font_size", 17)
 	button.add_theme_color_override("font_color", font_color)
 	button.add_theme_color_override("font_hover_color", GOLD)
-	button.add_theme_stylebox_override("normal", _stylebox(color, 26, Color("#504535")))
-	button.add_theme_stylebox_override("hover", _stylebox(SURFACE_HIGH, 26, GOLD))
-	button.add_theme_stylebox_override("pressed", _stylebox(color.darkened(0.15), 26, GOLD))
+	button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(color))
+	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
+	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#E8D0A2")))
 	return button
-
-func _stylebox(color: Color, radius: int, border_color: Color) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = color
-	style.corner_radius_top_left = radius
-	style.corner_radius_top_right = radius
-	style.corner_radius_bottom_left = radius
-	style.corner_radius_bottom_right = radius
-	style.border_width_left = 1
-	style.border_width_top = 1
-	style.border_width_right = 1
-	style.border_width_bottom = 1
-	style.border_color = border_color
-	style.content_margin_left = 14
-	style.content_margin_right = 14
-	return style
 
 func _start_game() -> void:
 	status_label.text = tr("MENU_OPENING_BOARD")
@@ -247,23 +154,7 @@ func _show_message(message: String) -> void:
 func _animate_main_buttons() -> void:
 	for index in main_buttons.size():
 		var button := main_buttons[index]
-		button.pivot_offset = button.size / 2.0
-		button.mouse_entered.connect(_on_main_button_hover.bind(button))
-		button.mouse_exited.connect(_on_main_button_exit.bind(button))
 		button.modulate.a = 0.0
 		var intro := create_tween()
 		intro.tween_interval(index * 0.08)
 		intro.tween_property(button, "modulate:a", 1.0, 0.35).set_trans(Tween.TRANS_SINE)
-
-	var pulse := create_tween().set_loops()
-	pulse.tween_interval(2.4)
-	pulse.tween_property(main_buttons[0], "scale", Vector2(1.015, 1.015), 0.45).set_trans(Tween.TRANS_SINE)
-	pulse.tween_property(main_buttons[0], "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_SINE)
-
-func _on_main_button_hover(button: Button) -> void:
-	var tween := create_tween()
-	tween.tween_property(button, "scale", Vector2(1.035, 1.035), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-
-func _on_main_button_exit(button: Button) -> void:
-	var tween := create_tween()
-	tween.tween_property(button, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)

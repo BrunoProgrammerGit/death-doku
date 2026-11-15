@@ -237,6 +237,10 @@ class StubHandler(BaseHTTPRequestHandler):
         if path == "/__state":
             self._send(200, _state_snapshot())
             return
+        if path == "/usuarios/users/me/stats":
+            self._record()
+            self._send(200, {"level": 1, "xp": 0, "completedCases": 0})
+            return
         if path == "/usuarios/users/me":
             self._record()
             self._send(200, _profile())

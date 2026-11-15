@@ -5,6 +5,7 @@ extends SceneTree
 ## errors, delays and the 6x8 grid are controlled fixtures, never live data.
 
 const TestSupport = preload("res://tests/TestSupport.gd")
+const OfflineDemoCase = preload("res://data/OfflineDemoCase.gd")
 const LIBRARY_SCENE := "res://scenes/cases/CaseLibrary.tscn"
 
 var _api: Node
@@ -25,6 +26,7 @@ func _run() -> void:
 	await _test_out_of_order_responses()
 	await _test_stale_error_is_ignored()
 	await _test_selection_detail_and_board()
+	await _test_local_demo_case_404()
 	await _test_hint_request_does_not_invalidate_other_requests()
 	await _test_logout_discards_pending_list()
 	_api.call("clear_session")
@@ -92,16 +94,11 @@ func _wait_case_path(path: String, timeout_frames: int = 120) -> bool:
 
 
 func _case_row_title(library: Node, index: int) -> String:
-	var list := library.get("_case_list") as VBoxContainer
+	var list := library.get("_case_list") as GridContainer
 	if list == null or index < 0 or index >= list.get_child_count():
 		return ""
-	var row := list.get_child(index) as VBoxContainer
-	if row == null or row.get_child_count() == 0:
-		return ""
-	var details := row.get_child(0).get_child(0) as VBoxContainer
-	if details == null or details.get_child_count() == 0:
-		return ""
-	return (details.get_child(0) as Label).text
+	var title := list.get_child(index).find_child("CaseTitle", true, false) as Label
+	return title.text if title != null else ""
 
 
 func _test_empty_library() -> void:
@@ -109,8 +106,42 @@ func _test_empty_library() -> void:
 	await TestSupport.control(self, {"case_list_data": []})
 	var library := await _spawn_library()
 	TestSupport.check(await _wait_library(library), "empty list request completes")
-	TestSupport.check((library.get("_case_list") as VBoxContainer).get_child_count() == 0, "empty response clears the case cards")
-	TestSupport.check((library.get("_status") as Label).text == library.tr("CASES_EMPTY"), "empty response shows translated empty state")
+	TestSupport.check(
+		(library.get("_case_list") as GridContainer).get_child_count() == 1
+		and _case_row_title(library, 0) == "Misterio en la biblioteca",
+		"empty server response still displays the local demo case"
+	)
+	var library_theme := library.theme as Theme
+	var case_list := library.get("_case_list") as GridContainer
+	var demo_row: PanelContainer
+	if case_list != null and case_list.get_child_count() > 0:
+		demo_row = case_list.get_child(0) as PanelContainer
+	TestSupport.check(
+		library_theme != null
+			and library_theme.default_font != null
+			and library_theme.default_font.resource_path == "res://assets/fonts/PixelifySans.ttf"
+			and library.get_node_or_null("PixelUiBackground") is TextureRect
+			and demo_row != null
+			and demo_row.get_theme_stylebox("panel") is StyleBoxTexture,
+		"case library cards use the shared pixel-paper theme"
+	)
+	var case_scroll := library.get("_case_scroll") as ScrollContainer
+	case_scroll.size = Vector2(680, 400)
+	library.call("_update_case_grid_columns")
+	var one_column := case_list.columns == 1
+	case_scroll.size = Vector2(900, 400)
+	library.call("_update_case_grid_columns")
+	var two_columns := case_list.columns == 2
+	case_scroll.size = Vector2(1200, 400)
+	library.call("_update_case_grid_columns")
+	TestSupport.check(
+		one_column and two_columns and case_list.columns == 3,
+		"case cards reflow from one to three columns with available width"
+	)
+	TestSupport.check(
+		(library.get("_status") as Label).text == "1 %s" % library.tr("CASES_COUNT"),
+		"empty server response reports the local demo"
+	)
 	var requests := await _case_requests()
 	TestSupport.check(requests.size() == 1 and requests[0].get("path") == "/casos/cases", "empty library uses GET /casos/cases")
 	TestSupport.assert_no_forbidden_text(library, "empty library has no null or placeholder text")
@@ -121,10 +152,11 @@ func _test_four_and_variable_counts() -> void:
 	await TestSupport.reset(self)
 	var library := await _spawn_library()
 	TestSupport.check(await _wait_library(library), "four-case list request completes")
-	var list := library.get("_case_list") as VBoxContainer
-	TestSupport.check(list.get_child_count() == 4, "library renders the four current seed summaries")
+	var list := library.get("_case_list") as GridContainer
+	TestSupport.check(list.get_child_count() == 5, "library renders four server cases and one local demo")
 	TestSupport.check(_case_row_title(library, 0) == "Muerte en la cocina", "first server title appears in the card")
 	TestSupport.check(_case_row_title(library, 3) == "Misterio en el museo", "fourth server title appears in the card")
+	TestSupport.check(_case_row_title(library, 4) == "Misterio en la biblioteca", "local demo case appears beside server cases")
 	TestSupport.assert_no_forbidden_text(library, "four-case library has no null or placeholder text")
 	await _drop(library)
 
@@ -135,7 +167,7 @@ func _test_four_and_variable_counts() -> void:
 	await TestSupport.control(self, {"case_list_data": summaries})
 	library = await _spawn_library()
 	TestSupport.check(await _wait_library(library), "variable-size list request completes")
-	TestSupport.check((library.get("_case_list") as VBoxContainer).get_child_count() == 6, "library renders more than four cases without a cap")
+	TestSupport.check((library.get("_case_list") as GridContainer).get_child_count() == 7, "library renders more than four server cases and the local demo")
 	TestSupport.check(_case_row_title(library, 5) == "Caso adicional 6", "last additional case remains selectable")
 	await _drop(library)
 
@@ -150,9 +182,17 @@ func _test_filters_and_http_error() -> void:
 	category.item_selected.emit(1)
 	difficulty.select(3)
 	difficulty.item_selected.emit(3)
-	TestSupport.check(await _wait_case_request_count(3), "category and difficulty changes issue list requests")
-	var requests := await _case_requests()
-	var filtered_query: Dictionary = requests.back().get("query", {}) if not requests.is_empty() else {}
+	var filtered_query: Dictionary = {}
+	for _frame in 120:
+		for request: Dictionary in await _case_requests():
+			var query: Dictionary = request.get("query", {})
+			if query.get("category", []) == ["HOGAR"] and query.get("difficulty", []) == ["HARD"]:
+				filtered_query = query
+				break
+		if not filtered_query.is_empty():
+			break
+		await process_frame
+	TestSupport.check(not filtered_query.is_empty(), "category and difficulty changes issue a combined filtered request")
 	TestSupport.check(filtered_query.get("category", []) == ["HOGAR"], "category filter uses the backend HOGAR value")
 	TestSupport.check(filtered_query.get("difficulty", []) == ["HARD"], "difficulty filter uses the backend HARD value")
 
@@ -161,7 +201,7 @@ func _test_filters_and_http_error() -> void:
 	TestSupport.check(await _wait_library(library), "HTTP error response completes")
 	TestSupport.check((library.get("_status") as Label).text == library.tr("CASES_ERROR_SERVER"), "HTTP 5xx is presented as a translated server error")
 	TestSupport.check(category.get_selected_id() == 1 and difficulty.get_selected_id() == 3, "failed filtering preserves both selections")
-	TestSupport.check((library.get("_case_list") as VBoxContainer).get_child_count() == 4, "failed filter leaves the previous cards intact")
+	TestSupport.check((library.get("_case_list") as GridContainer).get_child_count() == 4, "failed filter leaves the previous cards intact")
 	TestSupport.assert_no_forbidden_text(library, "HTTP error state has no null or placeholder text")
 	await _drop(library)
 
@@ -171,7 +211,17 @@ func _test_connection_error() -> void:
 	await TestSupport.control(self, {"case_list_responses": [{"disconnect": true}]})
 	var library := await _spawn_library()
 	TestSupport.check(await _wait_library(library), "connection failure completes")
-	TestSupport.check((library.get("_status") as Label).text == library.tr("CASES_ERROR_CONNECTION"), "connection failure is understandable and translated")
+	TestSupport.check(
+		(library.get("_status") as Label).text == library.tr("OFFLINE_DEMO_STATUS"),
+		"connection failure switches the library to its offline demo"
+	)
+	TestSupport.check(
+		(library.get("_case_list") as GridContainer).get_child_count() == 1
+		and _case_row_title(library, 0) == "Misterio en la biblioteca",
+		"connection failure displays the local demo case"
+	)
+	var requests := await _case_requests()
+	TestSupport.check(requests.size() == 1, "offline fallback keeps the backend library request")
 	TestSupport.assert_no_forbidden_text(library, "connection error state has no null or placeholder text")
 	await _drop(library)
 
@@ -211,7 +261,7 @@ func _test_stale_error_is_ignored() -> void:
 	await _wait_library(library)
 	await TestSupport.wait(self, 0.7)
 	TestSupport.check(errors["count"] == 0, "obsolete HTTP error does not emit api_error")
-	TestSupport.check((library.get("_status") as Label).text == "1 %s" % library.tr("CASES_COUNT"), "obsolete error cannot overwrite the current success state")
+	TestSupport.check((library.get("_status") as Label).text == "2 %s" % library.tr("CASES_COUNT"), "obsolete error cannot overwrite the current success state")
 	if _api.api_error.is_connected(error_callback):
 		_api.api_error.disconnect(error_callback)
 	await _drop(library)
@@ -221,10 +271,9 @@ func _test_selection_detail_and_board() -> void:
 	await TestSupport.reset(self)
 	var library := await _spawn_library()
 	await _wait_library(library)
-	var list := library.get("_case_list") as VBoxContainer
-	var row := list.get_child(0) as VBoxContainer
-	var content := row.get_child(0) as HBoxContainer
-	var open_button := content.get_child(content.get_child_count() - 1) as Button
+	var list := library.get("_case_list") as GridContainer
+	var row := list.get_child(0) as PanelContainer
+	var open_button := row.find_child("OpenCase", true, false) as Button
 	open_button.pressed.emit()
 	for _frame in 30:
 		await process_frame
@@ -262,6 +311,38 @@ func _test_selection_detail_and_board() -> void:
 		TestSupport.check(hint_found, "hint request uses the confirmed route and level query")
 		await _drop(board)
 	await _drop(library)
+
+
+func _test_local_demo_case_404() -> void:
+	await TestSupport.reset(self)
+	await TestSupport.control(self, {"case_detail_response": {"status": 404, "data": {"message": "not_found"}}})
+	var previous_mode := str(_api.get("selected_mode"))
+	var previous_case: Dictionary = _api.get("selected_case")
+	_api.set("selected_mode", "practice")
+	_api.set("selected_case", OfflineDemoCase.load_summary())
+	var board: Node = load("res://scenes/board/GameBoard.tscn").instantiate()
+	root.add_child(board)
+	for _frame in 240:
+		if board.get("_rendered_case_id") == OfflineDemoCase.CASE_ID:
+			break
+		await process_frame
+	await process_frame
+	var grid := board.get("_grid") as GridContainer
+	TestSupport.check(
+		board.get("_rendered_case_id") == OfflineDemoCase.CASE_ID
+		and grid != null
+		and grid.get_child_count() == 25,
+		"local demo opens from the library even when the backend has no detail document"
+	)
+	var requests: Array = (await TestSupport.stub_state(self)).get("requests", [])
+	var detail_requested := false
+	for request: Variant in requests:
+		if request is Dictionary and request.get("path") == "/casos/cases/%s" % OfflineDemoCase.CASE_ID:
+			detail_requested = true
+	TestSupport.check(detail_requested, "opening local demo preserves the backend detail request")
+	await _drop(board)
+	_api.set("selected_mode", previous_mode)
+	_api.set("selected_case", previous_case)
 
 
 func _test_hint_request_does_not_invalidate_other_requests() -> void:
@@ -305,6 +386,6 @@ func _test_logout_discards_pending_list() -> void:
 	TestSupport.check(await _wait_case_request_count(1), "list request is pending before logout")
 	_api.call("logout")
 	await TestSupport.wait(self, 0.5)
-	TestSupport.check((library.get("_case_list") as VBoxContainer).get_child_count() == 0, "logout discards pending list response")
+	TestSupport.check((library.get("_case_list") as GridContainer).get_child_count() == 0, "logout discards pending list response")
 	TestSupport.check((library.get("_status") as Label).text == library.tr("CASES_EMPTY"), "late response cannot undo the logged-out state")
 	await _drop(library)

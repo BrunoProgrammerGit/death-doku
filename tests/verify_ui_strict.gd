@@ -63,44 +63,54 @@ func _spawn(path: String) -> Node:
 
 func _test_main_menu_background() -> void:
 	var menu := await _spawn("res://scenes/main_menu/main_menu.tscn")
-	var background := menu.get_node_or_null("BackgroundImage") as TextureRect
+	var background := menu.get_node_or_null("PixelUiBackground") as TextureRect
+	var menu_theme := menu.theme as Theme
 	TestSupport.check(
 		background != null
 			and background.texture != null
 			and background.texture.resource_path == "res://Imagenes/Fondo.png",
 		"main menu uses the investigation background image"
 	)
+	TestSupport.check(
+		menu.get_node_or_null("PixelUiPaperTint") == null
+			and menu.get_node_or_null("PixelUiFolderFrame") == null,
+		"main menu shows the background image without a tint or frame"
+	)
 	if background != null:
 		TestSupport.check(
 			background.stretch_mode == TextureRect.STRETCH_KEEP_ASPECT_COVERED,
 			"main menu background fills the viewport without distortion"
 		)
-	var top_bar := menu.find_child("TopBar", true, false) as PanelContainer
-	var top_bar_style := top_bar.get_theme_stylebox("panel") as StyleBoxFlat if top_bar != null else null
 	TestSupport.check(
-		top_bar_style != null and is_zero_approx(top_bar_style.bg_color.a),
-		"main navigation bar is transparent"
+		menu_theme != null
+			and menu_theme.default_font != null
+			and menu_theme.default_font.resource_path == "res://assets/fonts/PixelifySans.ttf",
+		"main menu uses the shared Pixelify Sans theme"
 	)
 	TestSupport.check(
-		top_bar != null and top_bar.find_children("*", "Button", true, false).is_empty(),
-		"top navigation buttons are removed"
-	)
-	var top_bar_labels: Array = []
-	if top_bar != null:
-		top_bar_labels = top_bar.find_children("*", "Label", true, false)
-	TestSupport.check(
-		top_bar_labels.size() == 1
-			and (top_bar_labels[0] as Label).text == "DEATHDOKU",
-		"top bar only shows the game brand"
+		menu.find_child("TopBar", true, false) == null,
+		"main menu has no top bar"
 	)
 	var buttons: Array = menu.get("main_buttons")
 	var button_sizes_match := not buttons.is_empty()
 	for button_value in buttons:
 		var button := button_value as Button
-		if button == null or button.custom_minimum_size != Vector2(340, 54):
+		if button == null or button.custom_minimum_size != Vector2(320, 54):
 			button_sizes_match = false
 			break
-	TestSupport.check(button_sizes_match, "center buttons fit the gray background area")
+	TestSupport.check(button_sizes_match, "center buttons are narrower to fit the gray background")
+	var title_spacing := menu.find_child("MenuTitleSpacing", true, false) as Control
+	TestSupport.check(
+		title_spacing != null and title_spacing.custom_minimum_size.y == 36.0,
+		"main menu title sits lower on the gray folder"
+	)
+	var center := menu.find_child("MenuCenter", true, false) as CenterContainer
+	TestSupport.check(
+		center != null
+			and center.get_child_count() == 1
+			and center.get_child(0) is VBoxContainer,
+		"main menu buttons have no enclosing panel"
+	)
 	await _drop(menu)
 
 
@@ -189,6 +199,16 @@ func _test_translations() -> void:
 
 func _test_auth_modal_states() -> void:
 	var modal := await _spawn("res://scenes/user/AuthModal.tscn")
+	var modal_content := modal.get_node_or_null("PixelUiContent") as Control
+	var modal_theme := modal_content.theme as Theme if modal_content != null else null
+	TestSupport.check(
+		modal_content != null
+			and modal_content.get_node_or_null("PixelUiBackground") is TextureRect
+			and modal_theme != null
+			and modal_theme.default_font != null
+			and modal_theme.default_font.resource_path == "res://assets/fonts/PixelifySans.ttf",
+		"login window uses the shared pixel-paper background and type"
+	)
 	var states := _state_names(modal)
 	TestSupport.check(int(states.get("SUCCESS", -1)) == 4, "SUCCESS keeps ordinal 4")
 	TestSupport.check(int(states.get("PROFILE", -1)) == 3, "PROFILE ordinal is 3")
@@ -490,8 +510,17 @@ func _test_profile_put_failure() -> void:
 func _test_user_profile_nulls() -> void:
 	_api.call("clear_session")
 	var profile := await _spawn("res://scenes/user/UserProfile.tscn")
+	var profile_theme := profile.theme as Theme
 	TestSupport.check(bool(profile.get("_login_panel").visible), "UserProfile without session shows sign-in panel")
 	TestSupport.check(not bool(profile.get("_logout_button").visible), "UserProfile without session hides logout")
+	TestSupport.check(
+		profile_theme != null
+			and profile_theme.default_font != null
+			and profile_theme.default_font.resource_path == "res://assets/fonts/PixelifySans.ttf"
+			and profile.get_node_or_null("PixelUiBackground") is TextureRect
+			and (profile.get("_login_panel") as PanelContainer).get_theme_stylebox("panel") is StyleBoxTexture,
+		"profile screen uses the shared pixel-paper theme"
+	)
 	var fixtures := [
 		{"label": "no name", "profile": {"name": null, "username": "ana", "avatar": DEFAULT_AVATAR}, "expected": "Jugador"},
 		{"label": "no avatar", "profile": {"name": "Ana", "username": "ana", "avatar": null}, "expected": "Ana"},
@@ -543,15 +572,27 @@ func _test_user_profile_nulls() -> void:
 func _test_case_library_nulls() -> void:
 	await TestSupport.reset(self)
 	var library := await _spawn("res://scenes/cases/CaseLibrary.tscn")
+	for _frame in 240:
+		if not bool(library.get("_cases_loading")):
+			break
+		await process_frame
 	_api.case_library_loaded.emit([])
+	await process_frame
+	await process_frame
+	var case_list := library.get("_case_list") as GridContainer
+	var library_texts: Array[String] = []
+	TestSupport.collect_texts(case_list, library_texts)
 	TestSupport.check(
-		(library.get("_status") as Label).text == library.tr("CASES_EMPTY"),
-		"CaseLibrary handles empty data through APIService signal"
+		case_list.get_child_count() == 1
+		and library_texts.has("Misterio en la biblioteca"),
+		"CaseLibrary keeps the local demo visible when the server list is empty"
 	)
 	_api.case_library_loaded.emit([
 		{"title": null, "category": null, "difficulty": null, "rows": null, "columns": null},
 		{"title": "Archivo de prueba", "category": "HOGAR", "difficulty": "EASY", "rows": 1, "columns": 1},
 	])
+	await process_frame
+	await process_frame
 	var labels: Array[String] = []
 	TestSupport.collect_texts(library, labels)
 	var has_untitled := false
@@ -559,7 +600,7 @@ func _test_case_library_nulls() -> void:
 		if value == library.tr("CASES_UNTITLED"):
 			has_untitled = true
 	TestSupport.check(has_untitled, "case without title shows CASES_UNTITLED")
-	TestSupport.check((library.get("_case_list") as VBoxContainer).get_child_count() == 2, "CaseLibrary renders simulated data")
+	TestSupport.check((library.get("_case_list") as GridContainer).get_child_count() == 3, "CaseLibrary renders server data alongside its local demo")
 	TestSupport.assert_no_forbidden_text(library, "CaseLibrary never renders null")
 	await _drop(library)
 	await TestSupport.reset(self)

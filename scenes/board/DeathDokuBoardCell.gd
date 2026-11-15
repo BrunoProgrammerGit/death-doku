@@ -5,36 +5,30 @@ extends PanelContainer
 
 signal pressed
 
-const FLOOR_COLOR := Color("#232329")
-const BLOCKED_COLOR := Color("#17171B")
-const BORDER_COLOR := Color("#494951")
-const GOLD := Color("#F39C12")
-const MUTED := Color("#D0CFD4")
+const FLOOR_COLOR := Color("#F3EFE6")
+const INK := Color("#222222")
+const MUTED := Color("#625E58")
 const VISUAL_CATALOG := preload("res://data/case_visual_catalog.gd")
+const GRID_OVERLAY_SCRIPT := preload("res://scenes/board/BoardCellGridOverlay.gd")
 
 var board: Node = null
 var cell_x: int = 0
 var cell_y: int = 0
 var occupable: bool = false
 var room_id: String = ""
+var room_palette_index: int = -1
 var wall_sides: Array[String] = []
 var object_ids: Array = []
 var character_id: String = ""
+var empty_marked: bool = false
 var candidates: String:
 	get:
 		return _candidates
 	set(value):
 		_candidates = value
-		_refresh_note()
-var text: String:
-	get:
-		return _text
-	set(value):
-		_text = value
-		_refresh_note()
+		_refresh_candidate_marks()
 
 var _candidates: String = ""
-var _text: String = ""
 var _display_name: String = ""
 var _room_label: String = ""
 var _object_label: String = ""
@@ -42,12 +36,15 @@ var _character_name: String = ""
 var _visual: Dictionary = {}
 var _floor_texture: TextureRect
 var _object_visual: TextureRect
+var _grid_overlay: Control
 var _object_name_label: Label
+var _room_name_label: Label
 var _cell_content: Control
 var _object_texture: Texture2D
-var _portrait: TextureRect
-var _name_label: Label
-var _note_label: Label
+var _character_badge: PanelContainer
+var _character_initial: Label
+var _candidate_grid: GridContainer
+var _empty_mark_label: Label
 
 
 func _ready() -> void:
@@ -56,6 +53,7 @@ func _ready() -> void:
 	_build_ui()
 	_apply_visuals(_object_texture)
 	_apply_state()
+	_update_grid_overlay()
 
 
 func configure(
@@ -68,13 +66,15 @@ func configure(
 	room_label: String = "",
 	cell_walls: Array[String] = [],
 	object_label: String = "",
-	object_texture: Texture2D = null
+	object_texture: Texture2D = null,
+	palette_index: int = -1
 ) -> void:
 	cell_x = x
 	cell_y = y
 	occupable = cell_occupable
 	_display_name = display_name
 	room_id = cell_room_id
+	room_palette_index = palette_index
 	_room_label = room_label
 	wall_sides = cell_walls.duplicate()
 	_object_label = object_label
@@ -83,32 +83,50 @@ func configure(
 	if is_node_ready():
 		_apply_visuals(_object_texture)
 		_apply_state()
+		_update_grid_overlay()
 
 
-func set_character(
-	character_id_value: String, character_name: String, portrait: Texture2D = null
-) -> void:
+func set_character(character_id_value: String, character_name: String) -> void:
 	character_id = character_id_value
 	_character_name = character_name
-	if is_instance_valid(_portrait):
-		_portrait.texture = portrait
-		_portrait.visible = portrait != null
 	_apply_state()
 
 
 func clear_character() -> void:
 	character_id = ""
 	_character_name = ""
-	_text = ""
-	_candidates = ""
-	if is_instance_valid(_portrait):
-		_portrait.texture = null
-		_portrait.visible = false
 	_apply_state()
 
 
+func add_candidate_mark(initial: String) -> bool:
+	var mark := initial.strip_edges().substr(0, 1).to_upper()
+	if mark.is_empty() or _candidates.contains(mark):
+		return false
+	empty_marked = false
+	_candidates += mark
+	_refresh_candidate_marks()
+	_refresh_empty_mark()
+	return true
+
+
+func toggle_empty_mark() -> bool:
+	if not occupable or not character_id.is_empty():
+		return false
+	empty_marked = not empty_marked
+	if empty_marked:
+		candidates = ""
+	_refresh_empty_mark()
+	return true
+
+
+func clear_marks() -> void:
+	candidates = ""
+	empty_marked = false
+	_refresh_empty_mark()
+
+
 func _build_ui() -> void:
-	if is_instance_valid(_name_label):
+	if is_instance_valid(_cell_content):
 		return
 	_cell_content = Control.new()
 	_cell_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -118,9 +136,22 @@ func _build_ui() -> void:
 	_floor_texture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_floor_texture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_floor_texture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_floor_texture.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_floor_texture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_floor_texture.modulate = Color(1, 1, 1, 0.48)
+	_floor_texture.modulate = Color(1, 1, 1, 0.78)
 	_cell_content.add_child(_floor_texture)
+	_object_visual = TextureRect.new()
+	_object_visual.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_object_visual.offset_left = 2
+	_object_visual.offset_top = 2
+	_object_visual.offset_right = -2
+	_object_visual.offset_bottom = -2
+	_object_visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_object_visual.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_object_visual.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_object_visual.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_object_visual.visible = false
+	_cell_content.add_child(_object_visual)
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -136,22 +167,54 @@ func _build_ui() -> void:
 	content.add_theme_constant_override("separation", 2)
 	margin.add_child(content)
 
-	_portrait = TextureRect.new()
-	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_portrait.custom_minimum_size = Vector2(36, 36)
-	_portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_portrait.visible = false
-	content.add_child(_portrait)
-	_object_visual = TextureRect.new()
-	_object_visual.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_object_visual.custom_minimum_size = Vector2(22, 22)
-	_object_visual.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_object_visual.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_object_visual.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_object_visual.visible = false
-	content.add_child(_object_visual)
+	_character_badge = PanelContainer.new()
+	_character_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_character_badge.custom_minimum_size = Vector2(32, 32)
+	_character_badge.set_anchors_preset(Control.PRESET_CENTER)
+	_character_badge.offset_left = -16
+	_character_badge.offset_top = -16
+	_character_badge.offset_right = 16
+	_character_badge.offset_bottom = 16
+	var badge_style := StyleBoxFlat.new()
+	badge_style.bg_color = Color("#FFF7E5")
+	badge_style.border_color = Color("#5D4933")
+	badge_style.set_border_width_all(2)
+	badge_style.set_corner_radius_all(0)
+	badge_style.content_margin_left = 0
+	badge_style.content_margin_right = 0
+	badge_style.content_margin_top = 0
+	badge_style.content_margin_bottom = 0
+	_character_badge.add_theme_stylebox_override("panel", badge_style)
+	_cell_content.add_child(_character_badge)
+	_character_initial = Label.new()
+	_character_initial.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_character_initial.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_character_initial.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_character_initial.add_theme_font_size_override("font_size", 18)
+	_character_initial.add_theme_color_override("font_color", INK)
+	_character_badge.add_child(_character_initial)
+	_candidate_grid = GridContainer.new()
+	_candidate_grid.columns = 3
+	_candidate_grid.position = Vector2(3, 3)
+	_candidate_grid.size = Vector2(36, 36)
+	_candidate_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_candidate_grid.z_index = 9
+	_candidate_grid.add_theme_constant_override("h_separation", 0)
+	_candidate_grid.add_theme_constant_override("v_separation", 0)
+	_cell_content.add_child(_candidate_grid)
+	_empty_mark_label = Label.new()
+	_empty_mark_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_empty_mark_label.text = "X"
+	_empty_mark_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_empty_mark_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_empty_mark_label.add_theme_font_size_override("font_size", 25)
+	_empty_mark_label.add_theme_color_override("font_color", Color("#C94D48"))
+	_empty_mark_label.add_theme_color_override("font_outline_color", Color.WHITE)
+	_empty_mark_label.add_theme_constant_override("outline_size", 2)
+	_empty_mark_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_empty_mark_label.visible = false
+	_empty_mark_label.z_index = 10
+	_cell_content.add_child(_empty_mark_label)
 	_object_name_label = Label.new()
 	_object_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_object_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -159,73 +222,80 @@ func _build_ui() -> void:
 	_object_name_label.add_theme_font_size_override("font_size", 9)
 	_object_name_label.add_theme_color_override("font_color", MUTED)
 	content.add_child(_object_name_label)
+	_room_name_label = Label.new()
+	_room_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_room_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_room_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_room_name_label.add_theme_font_size_override("font_size", 9)
+	_room_name_label.add_theme_color_override("font_color", MUTED)
+	content.add_child(_room_name_label)
 
-	_name_label = Label.new()
-	_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_name_label.add_theme_font_size_override("font_size", 11)
-	_name_label.add_theme_color_override("font_color", MUTED)
-	content.add_child(_name_label)
-
-	_note_label = Label.new()
-	_note_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_note_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_note_label.add_theme_font_size_override("font_size", 12)
-	_note_label.add_theme_color_override("font_color", GOLD)
-	_note_label.visible = false
-	content.add_child(_note_label)
+	_grid_overlay = GRID_OVERLAY_SCRIPT.new() as Control
+	_grid_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_grid_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_grid_overlay.z_index = 8
+	_cell_content.add_child(_grid_overlay)
 
 
 func _apply_state() -> void:
-	if not is_instance_valid(_name_label):
+	if not is_instance_valid(_character_badge):
 		return
-	var label_text := _character_name if not _character_name.is_empty() else _room_label
-	_name_label.text = label_text
-	_name_label.visible = not label_text.is_empty()
+	var trimmed_name := _character_name.strip_edges()
+	_character_initial.text = trimmed_name.substr(0, 1).to_upper() if not trimmed_name.is_empty() else "?"
+	_character_badge.visible = not character_id.is_empty()
 	_object_name_label.text = _object_label
 	_object_name_label.visible = not _object_label.is_empty() and _object_visual.texture == null
-	_refresh_note()
+	_room_name_label.text = _room_label
+	_room_name_label.visible = not _room_label.is_empty() and character_id.is_empty()
+	_refresh_candidate_marks()
+	_refresh_empty_mark()
 	_apply_style()
 	tooltip_text = _display_name
+	if not _character_name.is_empty():
+		tooltip_text = (tooltip_text + " · " if not tooltip_text.is_empty() else "") + _character_name
 	if not _object_label.is_empty():
 		tooltip_text = (tooltip_text + " · " if not tooltip_text.is_empty() else "") + _object_label
 
 
-func _refresh_note() -> void:
-	if not is_instance_valid(_note_label):
+func _refresh_candidate_marks() -> void:
+	if not is_instance_valid(_candidate_grid):
 		return
-	var note := _text if not _text.is_empty() else _candidates
-	_note_label.text = note
-	_note_label.visible = not note.is_empty()
+	while _candidate_grid.get_child_count() < _candidates.length():
+		var mark_label := Label.new()
+		mark_label.custom_minimum_size = Vector2(11, 11)
+		mark_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		mark_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		mark_label.add_theme_font_size_override("font_size", 8)
+		mark_label.add_theme_color_override("font_color", INK)
+		mark_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_candidate_grid.add_child(mark_label)
+	for index in _candidate_grid.get_child_count():
+		var mark_label := _candidate_grid.get_child(index) as Label
+		mark_label.visible = index < _candidates.length()
+		if mark_label.visible:
+			mark_label.text = _candidates.substr(index, 1)
+
+
+func _refresh_empty_mark() -> void:
+	if is_instance_valid(_empty_mark_label):
+		_empty_mark_label.visible = empty_marked
 
 
 func _apply_style() -> void:
 	var style := StyleBoxFlat.new()
-	style.bg_color = _room_color() if occupable and not room_id.is_empty() else FLOOR_COLOR if occupable else BLOCKED_COLOR
-	style.border_color = BORDER_COLOR
-	style.set_border_width_all(1)
-	for side: String in wall_sides:
-		match side:
-			"NORTH":
-				style.border_width_top = 4
-				style.border_color = Color("#A8A39A")
-			"EAST":
-				style.border_width_right = 4
-				style.border_color = Color("#A8A39A")
-			"SOUTH":
-				style.border_width_bottom = 4
-				style.border_color = Color("#A8A39A")
-			"WEST":
-				style.border_width_left = 4
-				style.border_color = Color("#A8A39A")
-	style.set_corner_radius_all(6)
-	style.content_margin_left = 4
-	style.content_margin_right = 4
-	style.content_margin_top = 4
-	style.content_margin_bottom = 4
+	style.bg_color = _room_color()
+	style.set_border_width_all(0)
+	style.set_corner_radius_all(0)
+	style.content_margin_left = 0
+	style.content_margin_right = 0
+	style.content_margin_top = 0
+	style.content_margin_bottom = 0
 	add_theme_stylebox_override("panel", style)
+
+
+func _update_grid_overlay() -> void:
+	if is_instance_valid(_grid_overlay):
+		_grid_overlay.call("set_wall_sides", wall_sides)
 
 
 func _apply_visuals(object_texture: Texture2D = null) -> void:
@@ -243,10 +313,14 @@ func _room_color() -> Color:
 	if room_id.is_empty():
 		return FLOOR_COLOR
 	var palette: Array[Color] = [
-		Color("#292A30"), Color("#2A2927"), Color("#272B2C"),
-		Color("#2C292D"), Color("#292C28"), Color("#2B2825")
+		Color("#F2DFE1"), Color("#DFEAF4"), Color("#F3E9CB"),
+		Color("#DFEEE2"), Color("#E7E1F2"), Color("#F0E4D7")
 	]
-	return palette[absi(room_id.hash()) % palette.size()]
+	var palette_index := room_palette_index
+	if palette_index < 0:
+		palette_index = absi(room_id.hash()) % palette.size()
+	var base_color := palette[palette_index % palette.size()]
+	return base_color.lightened(0.025) if (cell_x + cell_y) % 2 == 0 else base_color.darkened(0.025)
 
 
 func _can_drop_data(_at_position: Vector2, data: Variant) -> bool:
@@ -262,7 +336,7 @@ func _drop_data(_at_position: Vector2, data: Variant) -> void:
 	if not _can_drop_data(Vector2.ZERO, data):
 		return
 	if is_instance_valid(board):
-		board.call("assign_character", self, data.get("character", {}), data.get("portrait"))
+		board.call("assign_character", self, data.get("character", {}))
 
 
 func _gui_input(event: InputEvent) -> void:

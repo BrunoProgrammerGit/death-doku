@@ -7,9 +7,10 @@ extends Window
 ## Only the user_code and the verification URIs are displayed; the device_code
 ## and the tokens stay inside APIService, in memory.
 
-const GOLD := Color("#F39C12")
-const MUTED := Color("#D0CFD4")
-const PANEL := Color("#2A2A32")
+const GOLD := Color("#94652A")
+const MUTED := Color("#625E58")
+const INK := Color("#222222")
+const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 const SafeText := preload("res://core/SafeText.gd")
 const AVATAR_ROOT := "res://Imagenes/Personajes"
 const AVATAR_EXTENSIONS := ["png", "jpg", "jpeg", "webp"]
@@ -91,24 +92,25 @@ func open_register_modal() -> void:
 
 
 func _build_interface() -> void:
-	var background := ColorRect.new()
-	background.color = Color("#121214")
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(background)
+	var content_root := Control.new()
+	content_root.name = "PixelUiContent"
+	content_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	PIXEL_UI_STYLE.apply_theme(content_root)
+	PIXEL_UI_STYLE.add_background(content_root, 0.62)
+	add_child(content_root)
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 28)
 	margin.add_theme_constant_override("margin_right", 28)
 	margin.add_theme_constant_override("margin_top", 22)
 	margin.add_theme_constant_override("margin_bottom", 22)
-	add_child(margin)
+	content_root.add_child(margin)
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 12)
 	margin.add_child(root)
 	_title = Label.new()
-	_title.add_theme_font_size_override("font_size", 25)
-	_title.add_theme_color_override("font_color", GOLD)
+	_title.add_theme_font_size_override("font_size", 24)
+	_title.add_theme_color_override("font_color", INK)
 	root.add_child(_title)
 	_hint = Label.new()
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -140,9 +142,10 @@ func _build_interface() -> void:
 	_waiting_detail.add_child(url_caption)
 	_url_label = Label.new()
 	_url_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_url_label.add_theme_color_override("font_color", Color("#F2F0EA"))
+	_url_label.add_theme_color_override("font_color", INK)
 	_waiting_detail.add_child(_url_label)
 	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_theme_constant_override("separation", 8)
 	_waiting_detail.add_child(actions)
 	var open_browser := _button(tr("AUTH_DEVICE_OPEN"))
@@ -159,7 +162,7 @@ func _build_interface() -> void:
 	_error_box = _state_box(root)
 	_error_message = Label.new()
 	_error_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_error_message.add_theme_color_override("font_color", Color("#E74C3C"))
+	_error_message.add_theme_color_override("font_color", Color("#9C4640"))
 	_error_box.add_child(_error_message)
 	var retry := _button(tr("AUTH_DEVICE_RETRY"))
 	retry.pressed.connect(_start_flow)
@@ -169,7 +172,7 @@ func _build_interface() -> void:
 	_avatar_box = _state_box(root)
 	var name_caption := Label.new()
 	name_caption.text = tr("AUTH_PROFILE_NAME_LABEL")
-	name_caption.add_theme_color_override("font_color", Color("#F2F0EA"))
+	name_caption.add_theme_color_override("font_color", INK)
 	_avatar_box.add_child(name_caption)
 	_name_input = LineEdit.new()
 	_name_input.max_length = PROFILE_NAME_MAX_LENGTH
@@ -177,11 +180,12 @@ func _build_interface() -> void:
 	_avatar_box.add_child(_name_input)
 	var avatar_caption := Label.new()
 	avatar_caption.text = tr("AUTH_PROFILE_AVATAR_LABEL")
-	avatar_caption.add_theme_color_override("font_color", Color("#F2F0EA"))
+	avatar_caption.add_theme_color_override("font_color", INK)
 	_avatar_box.add_child(avatar_caption)
 	var avatar_scroll := ScrollContainer.new()
 	avatar_scroll.custom_minimum_size = Vector2(0, 280)
 	avatar_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	avatar_scroll.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_avatar_box.add_child(avatar_scroll)
 	_avatar_grid = GridContainer.new()
 	_avatar_grid.columns = 4
@@ -201,7 +205,7 @@ func _build_interface() -> void:
 	var success_label := Label.new()
 	success_label.text = tr("PROFILE_LOGIN_OK")
 	success_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	success_label.add_theme_color_override("font_color", GOLD)
+	success_label.add_theme_color_override("font_color", INK)
 	_success_box.add_child(success_label)
 	var continue_button := _button(tr("AUTH_DEVICE_CONTINUE"))
 	continue_button.pressed.connect(_finish_success)
@@ -211,11 +215,21 @@ func _build_interface() -> void:
 
 
 func _state_box(parent: VBoxContainer) -> VBoxContainer:
+	var panel := PanelContainer.new()
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(14.0))
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 12)
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	parent.add_child(box)
+	panel.add_child(box)
+	parent.add_child(panel)
 	return box
+
+
+func _show_state_box(box: VBoxContainer, visible_state: bool) -> void:
+	box.visible = visible_state
+	box.get_parent().visible = visible_state
 
 
 func _cancel_button() -> Button:
@@ -227,15 +241,15 @@ func _cancel_button() -> Button:
 func _button(button_text: String) -> Button:
 	var button := Button.new()
 	button.text = button_text
-	button.custom_minimum_size.y = 46
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.add_theme_color_override("font_color", Color("#F2F0EA"))
+	var text_width := PIXEL_UI_STYLE.ui_theme().default_font.get_string_size(button_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+	var button_width := minf(300.0, maxf(110.0, text_width + 28.0))
+	button.custom_minimum_size = Vector2(button_width, 34)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	button.add_theme_color_override("font_color", INK)
 	button.add_theme_color_override("font_hover_color", GOLD)
-	var normal := _button_style()
-	var hover := _button_style(true)
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("pressed", hover)
+	button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
+	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
+	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#E8D0A2")))
 	UIManager.bind_hover(button)
 	return button
 
@@ -297,11 +311,11 @@ func _set_state(state: int) -> void:
 		_hint.text = (
 			tr("AUTH_DEVICE_REGISTER_HINT") if _register_mode else tr("AUTH_DEVICE_INITIAL_HINT")
 		)
-	_initial_box.visible = state == State.INITIAL
-	_waiting_box.visible = state == State.WAITING
-	_error_box.visible = state == State.ERROR
-	_avatar_box.visible = state == State.PROFILE
-	_success_box.visible = state == State.SUCCESS
+	_show_state_box(_initial_box, state == State.INITIAL)
+	_show_state_box(_waiting_box, state == State.WAITING)
+	_show_state_box(_error_box, state == State.ERROR)
+	_show_state_box(_avatar_box, state == State.PROFILE)
+	_show_state_box(_success_box, state == State.SUCCESS)
 
 
 func _on_device_code_ready(code: Dictionary) -> void:
@@ -546,26 +560,7 @@ func _disconnect_signal(source: Signal, callback: Callable) -> void:
 # --- Styles ------------------------------------------------------------------
 
 
-func _button_style(hovered: bool = false) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#383840") if hovered else PANEL
-	style.border_color = GOLD if hovered else Color("#494951")
-	style.set_border_width_all(1)
-	style.set_corner_radius_all(8)
-	style.shadow_color = Color(0, 0, 0, 0.2)
-	style.shadow_size = 5
-	style.shadow_offset = Vector2(0, 2)
-	return style
-
-
-func _avatar_button_style(hovered: bool = false, selected: bool = false) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#383840") if hovered else PANEL
-	style.border_color = GOLD if hovered or selected else Color("#494951")
-	style.set_border_width_all(2 if selected else 1)
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 4
-	style.content_margin_right = 4
-	style.content_margin_top = 4
-	style.content_margin_bottom = 4
+func _avatar_button_style(hovered: bool = false, selected: bool = false) -> StyleBoxTexture:
+	var style := PIXEL_UI_STYLE.wood_frame(4.0)
+	style.modulate_color = Color("#F4D898") if selected else Color("#FFF0CF") if hovered else Color.WHITE
 	return style
