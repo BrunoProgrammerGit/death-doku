@@ -1,9 +1,7 @@
 extends Node
 
-const GOLD := Color("#F39C12")
-const CRIMSON := Color("#E74C3C")
-const SURFACE := Color("#2A2A32")
-const TEXT := Color("#F2F0EA")
+const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
+const INK := Color("#222222")
 
 var _active_toast: PanelContainer
 var _toast_tween: Tween
@@ -28,35 +26,32 @@ func show_toast(message: String, type: String = "info") -> void:
 	if is_instance_valid(_active_toast):
 		_active_toast.queue_free()
 
-	var style := StyleBoxFlat.new()
-	style.bg_color = SURFACE
-	style.set_corner_radius_all(10)
-	style.set_border_width_all(1)
-	style.border_color = _toast_color(type)
-	style.shadow_color = Color(0, 0, 0, 0.35)
-	style.shadow_size = 12
-	style.shadow_offset = Vector2(0, 4)
-	style.content_margin_left = 18
-	style.content_margin_right = 18
-	style.content_margin_top = 12
-	style.content_margin_bottom = 12
-
 	var toast := PanelContainer.new()
 	_active_toast = toast
-	toast.custom_minimum_size = Vector2(360, 56)
+	toast.custom_minimum_size = Vector2(400, 64)
 	toast.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	toast.offset_left = -180
+	toast.offset_left = -200
 	toast.offset_top = 24
-	toast.offset_right = 180
-	toast.offset_bottom = 80
-	toast.add_theme_stylebox_override("panel", style)
+	toast.offset_right = 200
+	toast.offset_bottom = 88
+	toast.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(12.0))
+	toast.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	toast.modulate.a = 0.0
+	var content := HBoxContainer.new()
+	content.add_theme_constant_override("separation", 8)
+	toast.add_child(content)
+	var icon := Label.new()
+	icon.text = _toast_icon(type)
+	icon.add_theme_color_override("font_color", _toast_color(type))
+	icon.add_theme_font_size_override("font_size", 18)
+	content.add_child(icon)
 	var message_label := Label.new()
-	message_label.text = "%s  %s" % [_toast_icon(type), clean_message]
+	message_label.text = clean_message
+	message_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	message_label.add_theme_color_override("font_color", TEXT)
+	message_label.add_theme_color_override("font_color", INK)
 	message_label.add_theme_font_size_override("font_size", 15)
-	toast.add_child(message_label)
+	content.add_child(message_label)
 	_toast_layer.add_child(toast)
 
 	_toast_tween = create_tween()
@@ -170,11 +165,11 @@ func _on_offline_mode_changed(enabled: bool) -> void:
 func _toast_color(type: String) -> Color:
 	match type:
 		"success":
-			return GOLD
+			return Color("#557D4A")
 		"error", "hint":
-			return CRIMSON
+			return Color("#A34D43")
 		_:
-			return Color("#85858F")
+			return Color("#8A6B3B")
 
 
 func _toast_icon(type: String) -> String:

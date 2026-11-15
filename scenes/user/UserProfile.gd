@@ -1,10 +1,11 @@
 extends Control
 
-const GOLD := Color("#F39C12")
-const MUTED := Color("#D0CFD4")
-const PANEL := Color("#2A2A32")
+const GOLD := Color("#94652A")
+const MUTED := Color("#625E58")
+const INK := Color("#222222")
 const DEFAULT_AVATAR: Texture2D = preload("res://assets/characters/default_character.svg")
 const SafeText := preload("res://core/SafeText.gd")
+const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 
 var _status: Label
 var _profile_name: Label
@@ -19,6 +20,7 @@ var _auth_modal: Window
 
 
 func _ready() -> void:
+	PIXEL_UI_STYLE.apply_theme(self)
 	_build_interface()
 	get_viewport().size_changed.connect(_update_responsive_layout)
 	APIService.auth_login_succeeded.connect(_on_login_succeeded)
@@ -53,11 +55,7 @@ func _disconnect_signal(source: Signal, callback: Callable) -> void:
 
 
 func _build_interface() -> void:
-	var background := ColorRect.new()
-	background.color = Color("#121214")
-	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(background)
+	PIXEL_UI_STYLE.add_background(self, 0.42)
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 28)
@@ -68,12 +66,17 @@ func _build_interface() -> void:
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 14)
 	margin.add_child(layout)
+	var header_panel := PanelContainer.new()
+	header_panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(10.0))
+	header_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	layout.add_child(header_panel)
 	var header := HBoxContainer.new()
-	layout.add_child(header)
+	header.add_theme_constant_override("separation", 8)
+	header_panel.add_child(header)
 	var title := Label.new()
 	title.text = tr("PROFILE_TITLE")
 	title.add_theme_font_size_override("font_size", 28)
-	title.add_theme_color_override("font_color", GOLD)
+	title.add_theme_color_override("font_color", INK)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var back := _button(tr("UI_BACK"))
@@ -124,6 +127,7 @@ func _build_interface() -> void:
 	_profile_avatar.custom_minimum_size = Vector2(112, 112)
 	_profile_avatar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_profile_avatar.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_profile_avatar.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	profile_box.add_child(_profile_avatar)
 	_profile_name = _section_title(tr("PROFILE_LOGIN_REQUIRED"))
 	profile_box.add_child(_profile_name)
@@ -365,19 +369,8 @@ func _clear_children(container: VBoxContainer) -> void:
 
 func _panel() -> PanelContainer:
 	var panel := PanelContainer.new()
-	var style := StyleBoxFlat.new()
-	style.bg_color = PANEL
-	style.set_corner_radius_all(8)
-	style.content_margin_left = 16
-	style.content_margin_right = 16
-	style.content_margin_top = 16
-	style.content_margin_bottom = 16
-	style.border_color = Color("#494951")
-	style.set_border_width_all(1)
-	style.shadow_color = Color(0, 0, 0, 0.24)
-	style.shadow_size = 7
-	style.shadow_offset = Vector2(0, 3)
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(12.0))
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	return panel
 
 
@@ -385,7 +378,7 @@ func _section_title(text: String) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.add_theme_font_size_override("font_size", 19)
-	label.add_theme_color_override("font_color", GOLD)
+	label.add_theme_color_override("font_color", INK)
 	return label
 
 
@@ -399,19 +392,12 @@ func _field_label(text: String) -> Label:
 func _button(text: String) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(130, 46)
-	button.add_theme_color_override("font_color", Color("#E6E3DD"))
+	button.custom_minimum_size = Vector2(120, 36)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	button.add_theme_color_override("font_color", INK)
 	button.add_theme_color_override("font_hover_color", GOLD)
-	var normal := StyleBoxFlat.new()
-	normal.bg_color = PANEL
-	normal.border_color = Color("#494951")
-	normal.set_border_width_all(1)
-	normal.set_corner_radius_all(8)
-	var hover := normal.duplicate() as StyleBoxFlat
-	hover.bg_color = Color("#383840")
-	hover.border_color = GOLD
-	button.add_theme_stylebox_override("normal", normal)
-	button.add_theme_stylebox_override("hover", hover)
-	button.add_theme_stylebox_override("pressed", hover)
+	button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
+	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
+	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#E8D0A2")))
 	UIManager.bind_hover(button)
 	return button

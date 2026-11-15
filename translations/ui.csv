@@ -47,7 +47,7 @@ AUTH_SWITCH_TO_REGISTER,¿Eres nuevo? Crea una cuenta,New here? Create an accoun
 AUTH_TITLE,Cuenta de detective,Detective account
 AUTH_USERNAME,Nombre de usuario,Username
 AUTH_USERNAME_REQUIRED,Ingresa un nombre de usuario.,Enter a username.
-BOARD_CANDIDATE_HINT,Marcas candidatas,Candidate marks
+BOARD_CANDIDATE_HINT,Arrastra una inicial o haz clic en una casilla libre para marcarla con X.,Drag a character to add its initial or click an empty cell to mark it with X.
 BOARD_CELL_OCCUPIED,Esa casilla ya tiene otro personaje.,That cell already has another character.
 BOARD_CHARACTER_SELECTED,Personaje seleccionado: pulsa una casilla libre.,Character selected: click an empty cell.
 BOARD_CASE_CLEARED,CASO RESUELTO,CASE SOLVED
@@ -55,6 +55,8 @@ BOARD_CASE_INVALID,El caso no se pudo cargar correctamente.,The case could not b
 BOARD_CHARACTERS,PERSONAJES,CHARACTERS
 BOARD_CHARACTER_ID_MISSING,Este personaje no tiene un identificador válido.,This character has no valid identifier.
 BOARD_CHECKING,Verificando deducción...,Checking deduction...
+BOARD_CASE_FILE,EXPEDIENTE FORENSE,FORENSIC CASE FILE
+BOARD_CASE_OBJECTS,Elementos del caso,Case objects
 BOARD_CLUES,Indicios / Evidencias,Clues / Evidence
 BOARD_CLUE_GENERAL,General,General
 BOARD_CLUE_CHARACTER,Personaje,Character
@@ -69,10 +71,15 @@ BOARD_HINT_LEVEL,Ayuda,Hint
 BOARD_INVALID_CHARACTERS,La lista de personajes tiene un formato inválido.,The character list has an invalid format.
 BOARD_JOINING_MATCH,Uniéndote a la sala versus...,Joining versus room...
 BOARD_LOADING_CASE,Cargando evidencias del caso...,Loading case evidence...
+BOARD_MARK_EMPTY,Arrastra para anotar iniciales; haz clic para marcar casillas vacías.,Drag to add candidate initials; click to mark empty cells.
+BOARD_MARK_X_UNAVAILABLE,Esa casilla no se puede marcar como vacía.,That cell cannot be marked as empty.
 BOARD_MY_PROGRESS,Tu progreso,Your progress
 BOARD_NOTES,Modo notas,Notes mode
+BOARD_NOT_OCCUPIABLE,Elementos no ocupables,Non-occupiable items
 BOARD_NOT_SOLVED,Deducción incompleta,Deduction incomplete
 BOARD_NO_CLUES,No hay indicios disponibles.,No evidence available.
+BOARD_NO_OBJECTS,Sin elementos,No items
+BOARD_OCCUPIABLE,Elementos ocupables,Occupiable items
 BOARD_OBJECT,Objeto,Object
 BOARD_READY,Caso listo. Coloca los personajes para investigar.,Case ready. Place the characters to investigate.
 BOARD_RESULT_LOSS,No se resolvió el caso.,The case was not solved.
@@ -106,6 +113,7 @@ CASES_EASY,Fácil,Easy
 CASES_EMPTY,No se encontraron casos.,No cases found.
 CASES_HARD,Difícil,Hard
 CASES_LOADING,Cargando expedientes...,Loading case files...
+CASES_LOCAL_DEMO,DEMO LOCAL,LOCAL DEMO
 CASES_MEDIUM,Media,Medium
 CASES_MODE_CLASSIC,Clásico,Classic
 CASES_MODE_SELECTED,Modo seleccionado,Mode selected
