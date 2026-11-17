@@ -1475,7 +1475,8 @@ func _on_case_validated(result: Dictionary) -> void:
 	if _session_ended:
 		return
 	_request_started = false
-	if bool(result.get("valid", false)) and bool(result.get("killerFound", false)):
+	var killer_found := not SafeText.text(result.get("killerFound", ""), "").is_empty()
+	if bool(result.get("valid", false)) and killer_found:
 		if APIService.selected_mode == "timed":
 			_finish_timed_match(true)
 		else:

@@ -437,8 +437,28 @@ func _is_case_request_current(scope: String, request_id: int) -> bool:
 	return true
 
 
-func validate_case(_case_id: String, _positions: Array) -> void:
-	_not_implemented("validate_case")
+func validate_case(case_id: String, positions: Array) -> void:
+	_validate_case_async(case_id.strip_edges(), positions)
+
+
+func _validate_case_async(case_id: String, positions: Array) -> void:
+	if case_id.is_empty():
+		_emit_case_error(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_POST,
+		"/casos/cases/" + case_id.uri_encode() + "/validate",
+		{},
+		{"positions": positions},
+		"message"
+	)
+	if _case_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Dictionary or not (payload.get("valid", null) is bool):
+		_emit_case_error(502, "INVALID_RESPONSE")
+		return
+	case_validated.emit(payload)
 
 
 func start_classic_match(case_id: String) -> void:
