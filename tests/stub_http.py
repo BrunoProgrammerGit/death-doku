@@ -101,6 +101,14 @@ DEFAULT_STATE: dict[str, Any] = {
     "case_detail_response": None,
     "case_hint_response": None,
     "classic_attempt_response": {"valid": False, "status": "IN_PROGRESS"},
+    "timed_create_response": {"matchId": "timed-match-stub", "caseId": "seed-home-1", "status": "IN_PROGRESS", "startedAt": 100, "deadline": 200},
+    "timed_finish_response": {"won": True, "timeSeconds": 45, "bonus": 10, "xpDelta": 20},
+    "versus_create_response": {"matchId": "versus-match-stub", "caseId": "seed-home-1", "status": "WAITING"},
+    "versus_open_response": [],
+    "versus_join_response": {"matchId": "versus-match-stub", "caseId": "seed-home-1", "status": "IN_PROGRESS"},
+    "versus_progress_response": {"me": 0.5, "rival": 0.25},
+    "versus_submit_response": {"winnerId": "stub-user", "matchId": "versus-match-stub", "xpDelta": 20},
+    "match_http_status": 200,
 }
 
 STATE: dict[str, Any] = json.loads(json.dumps(DEFAULT_STATE))
@@ -262,6 +270,16 @@ class StubHandler(BaseHTTPRequestHandler):
                 self._take_case_response("case_detail_response", self._default_case_detail(case_id))
             )
             return
+        if path == "/partidas/matches/versus/open":
+            self._record()
+            state = _state_snapshot()
+            self._send(int(state.get("match_http_status", 200)), state["versus_open_response"])
+            return
+        if path.startswith("/partidas/matches/versus/") and path.endswith("/progress"):
+            self._record()
+            state = _state_snapshot()
+            self._send(int(state.get("match_http_status", 200)), state["versus_progress_response"])
+            return
         if path == "/verify":
             self._send(200, {"ok": True})
             return
@@ -283,6 +301,9 @@ class StubHandler(BaseHTTPRequestHandler):
                     "profile_fixture", "put_status", "logout_status", "case_list_data",
                     "case_list_responses", "case_detail_response", "case_hint_response",
                     "classic_attempt_response",
+                    "timed_create_response", "timed_finish_response", "versus_create_response",
+                    "versus_open_response", "versus_join_response", "versus_progress_response",
+                    "versus_submit_response", "match_http_status",
                 ):
                     if key in _record_control:
                         STATE[key] = _record_control[key]
@@ -291,6 +312,8 @@ class StubHandler(BaseHTTPRequestHandler):
         if path.endswith("/auth/device"):
             self._record()
             host, port = self.server.server_address
+            if host == "0.0.0.0":
+                host = "127.0.0.1"
             base = f"http://{host}:{port}"
             self._send(
                 200,
@@ -344,11 +367,42 @@ class StubHandler(BaseHTTPRequestHandler):
                 response = dict(STATE.get("classic_attempt_response", {}))
             self._send(200, response)
             return
+        match_routes = {
+            "/partidas/matches/timed": ("timed_create_response", "POST"),
+            "/partidas/matches/versus": ("versus_create_response", "POST"),
+        }
+        if path in match_routes:
+            self._record(self._read_json())
+            key, _ = match_routes[path]
+            state = _state_snapshot()
+            self._send(int(state.get("match_http_status", 200)), state.get(key))
+            return
+        if path.startswith("/partidas/matches/timed/") and path.endswith("/finish"):
+            self._record(self._read_json())
+            state = _state_snapshot()
+            self._send(int(state.get("match_http_status", 200)), state["timed_finish_response"])
+            return
+        if path.startswith("/partidas/matches/versus/") and path.endswith("/join"):
+            self._record()
+            state = _state_snapshot()
+            self._send(int(state.get("match_http_status", 200)), state["versus_join_response"])
+            return
+        if path.startswith("/partidas/matches/versus/") and path.endswith("/submit"):
+            self._record(self._read_json())
+            state = _state_snapshot()
+            self._send(int(state.get("match_http_status", 200)), state["versus_submit_response"])
+            return
         self._record()
         self._send(404, {"error": "not_found"})
 
     def do_PUT(self) -> None:
         path = urlparse(self.path).path
+        if path.startswith("/partidas/matches/versus/") and path.endswith("/progress"):
+            body = self._read_json()
+            self._record(body)
+            state = _state_snapshot()
+            self._send(int(state.get("match_http_status", 200)), {"ok": True})
+            return
         if path != "/usuarios/users/me":
             self._record()
             self._send(404, {"error": "not_found"})
@@ -367,7 +421,6 @@ class StubHandler(BaseHTTPRequestHandler):
         if isinstance(body.get("avatar"), str):
             profile["avatar"] = body["avatar"]
         self._send(200, profile)
-
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="DeathDoku local HTTP stub")

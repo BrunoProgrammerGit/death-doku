@@ -1,0 +1,101 @@
+extends SceneTree
+
+const TestSupport = preload("res://tests/TestSupport.gd")
+
+var _api: Node
+
+
+func _initialize() -> void:
+	await _run()
+
+
+func _run() -> void:
+	_api = root.get_node("APIService")
+	await process_frame
+	await TestSupport.reset(self)
+	_api.access_token = "stub-access-token"
+	TestSupport.check(not _api.has_method("validate_case"), "client cannot call the internal cases validation route directly")
+
+	var positions: Array[Dictionary] = [
+		{"characterId": "victim-1", "x": 0, "y": 0},
+		{"characterId": "suspect-1", "x": 1, "y": 0},
+	]
+	var solution := {"positions": positions}
+	var created: Array[Dictionary] = []
+	var timed_result: Array[Dictionary] = []
+	_api.timed_match_created.connect(func(data: Dictionary): created.append(data), CONNECT_ONE_SHOT)
+	_api.timed_match_finished.connect(func(data: Dictionary): timed_result.append(data), CONNECT_ONE_SHOT)
+	_api.start_timed_match("seed-home-1", 300)
+	await TestSupport.wait(self, 0.1)
+	TestSupport.check(created.size() == 1 and created[0].get("matchId") == "timed-match-stub", "timed creates a server match")
+	_api.finish_timed_match("timed-match-stub", solution)
+	await TestSupport.wait(self, 0.1)
+	TestSupport.check(timed_result.size() == 1 and bool(timed_result[0].get("won", false)), "timed sends solution and emits result")
+
+	var open_matches: Array = []
+	var versus_created: Array[Dictionary] = []
+	var joined: Array[Dictionary] = []
+	var progress_received: Array[Dictionary] = []
+	var versus_result: Array[Dictionary] = []
+	_api.versus_matches_loaded.connect(func(data: Array): open_matches.append_array(data), CONNECT_ONE_SHOT)
+	_api.versus_match_created.connect(func(data: Dictionary): versus_created.append(data), CONNECT_ONE_SHOT)
+	_api.versus_match_joined.connect(func(data: Dictionary): joined.append(data), CONNECT_ONE_SHOT)
+	_api.versus_progress_received.connect(func(data: Dictionary): progress_received.append(data), CONNECT_ONE_SHOT)
+	_api.versus_result_received.connect(func(data: Dictionary): versus_result.append(data), CONNECT_ONE_SHOT)
+	_api.load_open_versus_matches()
+	await TestSupport.wait(self, 0.1)
+	_api.create_versus_match("seed-home-1")
+	await TestSupport.wait(self, 0.1)
+	_api.join_versus_match("versus-match-stub")
+	await TestSupport.wait(self, 0.1)
+	_api.update_versus_progress("versus-match-stub", 0.5)
+	await TestSupport.wait(self, 0.1)
+	_api.load_versus_progress("versus-match-stub")
+	await TestSupport.wait(self, 0.1)
+	_api.submit_versus_solution("versus-match-stub", solution)
+	await TestSupport.wait(self, 0.1)
+	TestSupport.check(open_matches.is_empty(), "versus loads open match list")
+	TestSupport.check(versus_created.size() == 1, "versus creates a match")
+	TestSupport.check(joined.size() == 1, "versus joins a match")
+	TestSupport.check(progress_received.size() == 1 and progress_received[0].get("rival") == 0.25, "versus reads progress")
+	TestSupport.check(versus_result.size() == 1 and versus_result[0].get("winnerId") == "stub-user", "versus submits solution")
+
+	var errors: Array[String] = []
+	var error_statuses: Array[int] = []
+	_api.api_error.connect(func(status: int, message: String):
+		error_statuses.append(status)
+		errors.append(message)
+	)
+	var duplicated_solution := {
+		"positions": [
+			{"characterId": "suspect-1", "x": 0, "y": 0},
+			{"characterId": "suspect-1", "x": 1, "y": 0},
+		]
+	}
+	_api.submit_versus_solution("versus-match-stub", duplicated_solution)
+	await process_frame
+	TestSupport.check(error_statuses.size() == 1 and error_statuses[0] == 400, "client rejects duplicate character positions")
+	await TestSupport.control(self, {"match_http_status": 503})
+	_api.create_versus_match("seed-home-1")
+	await TestSupport.wait(self, 0.1)
+	TestSupport.check(errors.size() == 2 and error_statuses[1] == 503, "versus propagates service failures")
+	await TestSupport.control(self, {"match_http_status": 200})
+
+	var state := await TestSupport.stub_state(self)
+	var requests: Array = state.get("requests", [])
+	var has_timed_start := false
+	var has_timed_finish := false
+	var has_versus_progress_put := false
+	for request: Variant in requests:
+		if request is Dictionary:
+			var path := str(request.get("path"))
+			var method := str(request.get("method"))
+			has_timed_start = has_timed_start or (path == "/partidas/matches/timed" and method == "POST")
+			has_timed_finish = has_timed_finish or (path == "/partidas/matches/timed/timed-match-stub/finish" and method == "POST")
+			has_versus_progress_put = has_versus_progress_put or (path == "/partidas/matches/versus/versus-match-stub/progress" and method == "PUT")
+	TestSupport.check(has_timed_start, "timed calls the backend route")
+	TestSupport.check(has_timed_finish, "timed finish calls backend route")
+	TestSupport.check(has_versus_progress_put, "versus progress uses PUT")
+
+	var exit_code := TestSupport.finish("verify_timed_versus")
+	quit(exit_code)

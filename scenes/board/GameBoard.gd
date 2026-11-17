@@ -116,7 +116,7 @@ func _process(delta: float) -> void:
 			elapsed_seconds += whole_seconds
 	if APIService.selected_mode == "timed" and _timed_match_started:
 		if _remaining_seconds() <= 0:
-			_finish_timed_match(false)
+			_finish_timed_match()
 	_update_timer()
 	if APIService.selected_mode == "versus" and not versus_match_id.is_empty():
 		_poll_elapsed += delta
@@ -548,7 +548,6 @@ func _finish_case_folder_transition() -> void:
 
 func _connect_api_signals() -> void:
 	APIService.case_loaded.connect(_on_case_loaded)
-	APIService.case_validated.connect(_on_case_validated)
 	APIService.classic_match_created.connect(_on_classic_match_created)
 	APIService.classic_attempt_finished.connect(_on_classic_attempt_finished)
 	APIService.case_hint_received.connect(_on_hint_received)
@@ -566,7 +565,6 @@ func _connect_api_signals() -> void:
 
 func _disconnect_api_signals() -> void:
 	_disconnect_signal(APIService.case_loaded, _on_case_loaded)
-	_disconnect_signal(APIService.case_validated, _on_case_validated)
 	_disconnect_signal(APIService.classic_match_created, _on_classic_match_created)
 	_disconnect_signal(APIService.classic_attempt_finished, _on_classic_attempt_finished)
 	_disconnect_signal(APIService.case_hint_received, _on_hint_received)
@@ -660,8 +658,8 @@ func _on_case_loaded(dto: Dictionary) -> void:
 	_status.text = tr("OFFLINE_DEMO_STATUS") if local_practice else tr("BOARD_READY")
 	if local_practice:
 		if APIService.selected_mode == "timed":
-			_timed_match_started = true
-			_status.text = tr("OFFLINE_TIMED_STATUS")
+			_timed_match_started = false
+			_status.text = tr("OFFLINE_DEMO_STATUS")
 		elif APIService.selected_mode == "versus":
 			APIService.selected_mode = "classic"
 			_status.text = tr("OFFLINE_VERSUS_UNAVAILABLE")
@@ -1467,34 +1465,20 @@ func _validate_solution() -> void:
 		classic_attempt_id = APIService.submit_classic_attempt(
 			APIService.classic_match_id, _positions_for_api(), classic_attempt_id
 		)
+	elif APIService.selected_mode == "timed":
+		if (
+			timed_match_id.is_empty()
+			or APIService.access_token.is_empty()
+			or APIService.offline_mode
+		):
+			_request_started = false
+			_status.text = tr("OFFLINE_DEMO_STATUS")
+			return
+		_result_open = true
+		APIService.finish_timed_match(timed_match_id, _solution_payload())
 	else:
-		APIService.validate_case(SafeText.text(case_data.get("id"), ""), _positions_for_api())
-
-
-func _on_case_validated(result: Dictionary) -> void:
-	if _session_ended:
-		return
-	_request_started = false
-	var killer_found := not SafeText.text(result.get("killerFound", ""), "").is_empty()
-	if bool(result.get("valid", false)) and killer_found:
-		if APIService.selected_mode == "timed":
-			_finish_timed_match(true)
-		else:
-			_show_result(true, result)
-	elif bool(result.get("valid", false)):
-		_status.text = tr("BOARD_VALID_BUT_KILLER_MISSING")
-	else:
-		_status.text = (
-			"%s (%d/%d)"
-			% [
-				tr("BOARD_NOT_SOLVED"),
-				SafeText.integer(result.get("correctCount"), 0),
-				SafeText.integer(result.get("total"), positions.size())
-			]
-		)
-		for cell in cells:
-			if not cell.character_id.is_empty():
-				_animate_cell(cell, ACCENT_RED)
+		_request_started = false
+		_status.text = tr("BOARD_CASE_INVALID")
 
 
 func _on_classic_match_created(match_data: Dictionary) -> void:
@@ -1589,16 +1573,17 @@ func _on_timed_match_created(match_data: Dictionary) -> void:
 	_status.text = tr("BOARD_TIMED_STARTED")
 
 
-func _finish_timed_match(won: bool) -> void:
-	if _session_ended:
+func _finish_timed_match() -> void:
+	if _session_ended or _request_started:
 		return
-	if APIService.offline_mode:
-		_show_result(won, {"timeSeconds": elapsed_seconds, "bonus": 0, "xpDelta": 0})
+	if APIService.offline_mode or APIService.access_token.is_empty():
+		_status.text = tr("OFFLINE_DEMO_STATUS")
 		return
 	if timed_match_id.is_empty():
-		_show_result(won, {"timeSeconds": elapsed_seconds, "bonus": 0, "xpDelta": 0})
+		_status.text = tr("BOARD_WAITING_FOR_MATCH")
 		return
 	_result_open = true
+	_request_started = true
 	APIService.finish_timed_match(timed_match_id, _solution_payload())
 
 
@@ -1701,8 +1686,6 @@ func _on_api_error(status_code: int, message: String) -> void:
 	_status.text = message
 	if status_code == 401:
 		_status.text = tr("ERROR_SESSION_EXPIRED")
-	if APIService.selected_mode == "timed" and _result_open and not _result_dialog_shown:
-		_show_result(false, {"timeSeconds": elapsed_seconds, "xpDelta": 0})
 
 
 func _try_load_offline_demo_case(status_code: int, message: String) -> bool:

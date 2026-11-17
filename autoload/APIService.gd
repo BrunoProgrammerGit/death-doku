@@ -2,10 +2,9 @@ extends Node
 
 ## DeathDoku API client.
 ##
-## Implemented flows: M3 Keycloak device authorization grant and profile;
-## M4 case library, detail and progressive hints; M6.2 CLASSIC matches.
-## Remaining milestone stubs emit feature_unavailable instead of a player-facing
-## error.
+## Implemented flows: Keycloak device authorization grant and profile; case
+## library, detail, validation and progressive hints; CLASSIC, TIMED and VERSUS
+## match operations. Remaining milestone stubs emit feature_unavailable.
 ##
 ## Session rules:
 ## - Tokens live only in memory, never on disk and never in logs.
@@ -46,7 +45,6 @@ signal feature_unavailable(feature: String)
 
 signal case_library_loaded(case_summaries: Array)
 signal case_loaded(case_data: Dictionary)
-signal case_validated(result: Dictionary)
 signal case_hint_received(hint: Dictionary)
 
 signal classic_match_created(match_data: Dictionary)
@@ -435,30 +433,6 @@ func _is_case_request_current(scope: String, request_id: int) -> bool:
 		"case_hint":
 			return _is_case_hint_request_current(request_id)
 	return true
-
-
-func validate_case(case_id: String, positions: Array) -> void:
-	_validate_case_async(case_id.strip_edges(), positions)
-
-
-func _validate_case_async(case_id: String, positions: Array) -> void:
-	if case_id.is_empty():
-		_emit_case_error(400, "BAD_REQUEST")
-		return
-	var result := await _api_request(
-		HTTPClient.METHOD_POST,
-		"/casos/cases/" + case_id.uri_encode() + "/validate",
-		{},
-		{"positions": positions},
-		"message"
-	)
-	if _case_request_failed(result):
-		return
-	var payload: Variant = result.get("data", null)
-	if not payload is Dictionary or not (payload.get("valid", null) is bool):
-		_emit_case_error(502, "INVALID_RESPONSE")
-		return
-	case_validated.emit(payload)
 
 
 func start_classic_match(case_id: String) -> void:
@@ -888,36 +862,199 @@ func register_user(
 	start_device_login()
 
 
-func start_timed_match(_case_id: String, _time_limit_seconds: int) -> void:
-	_not_implemented("start_timed_match")
+func start_timed_match(case_id: String, time_limit_seconds: int) -> void:
+	_start_timed_match_async(case_id.strip_edges(), time_limit_seconds)
 
 
-func finish_timed_match(_match_id: String, _payload: Dictionary) -> void:
-	_not_implemented("finish_timed_match")
+func finish_timed_match(match_id: String, payload: Dictionary) -> void:
+	_finish_timed_match_async(match_id.strip_edges(), payload)
 
 
-func create_versus_match(_case_id: String) -> void:
-	_not_implemented("create_versus_match")
+func create_versus_match(case_id: String) -> void:
+	_create_versus_match_async(case_id.strip_edges())
 
 
-func join_versus_match(_match_id: String) -> void:
-	_not_implemented("join_versus_match")
+func join_versus_match(match_id: String) -> void:
+	_join_versus_match_async(match_id.strip_edges())
 
 
 func load_open_versus_matches() -> void:
-	_not_implemented("load_open_versus_matches")
+	_load_open_versus_matches_async()
 
 
-func update_versus_progress(_match_id: String, _progress: float) -> void:
-	_not_implemented("update_versus_progress")
+func update_versus_progress(match_id: String, progress: float) -> void:
+	_update_versus_progress_async(match_id.strip_edges(), progress)
 
 
-func load_versus_progress(_match_id: String) -> void:
-	_not_implemented("load_versus_progress")
+func load_versus_progress(match_id: String) -> void:
+	_load_versus_progress_async(match_id.strip_edges())
 
 
-func submit_versus_solution(_match_id: String, _payload: Dictionary) -> void:
-	_not_implemented("submit_versus_solution")
+func submit_versus_solution(match_id: String, payload: Dictionary) -> void:
+	_submit_versus_solution_async(match_id.strip_edges(), payload)
+
+
+func _start_timed_match_async(case_id: String, time_limit_seconds: int) -> void:
+	if case_id.is_empty() or time_limit_seconds < 60 or time_limit_seconds > 3600:
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_POST,
+		"/partidas/matches/timed",
+		{},
+		{"caseId": case_id, "timeLimitSeconds": time_limit_seconds},
+		"detail"
+	)
+	if _match_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Dictionary or SafeText.text(payload.get("matchId"), "").is_empty():
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	timed_match_created.emit(payload)
+
+
+func _finish_timed_match_async(match_id: String, payload: Dictionary) -> void:
+	if match_id.is_empty() or not _valid_solution_payload(payload):
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_POST,
+		"/partidas/matches/timed/" + match_id.uri_encode() + "/finish",
+		{}, payload, "detail"
+	)
+	if _match_request_failed(result):
+		return
+	var data: Variant = result.get("data", null)
+	if not data is Dictionary or not (data.get("won", null) is bool):
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	timed_match_finished.emit(data)
+
+
+func _create_versus_match_async(case_id: String) -> void:
+	if case_id.is_empty():
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_POST, "/partidas/matches/versus", {}, {"caseId": case_id}, "detail"
+	)
+	if _match_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Dictionary or SafeText.text(payload.get("matchId"), "").is_empty():
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	versus_match_created.emit(payload)
+
+
+func _join_versus_match_async(match_id: String) -> void:
+	if match_id.is_empty():
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_POST,
+		"/partidas/matches/versus/" + match_id.uri_encode() + "/join",
+		{}, null, "detail"
+	)
+	if _match_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Dictionary or SafeText.text(payload.get("matchId"), "").is_empty():
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	versus_match_joined.emit(payload)
+
+
+func _load_open_versus_matches_async() -> void:
+	var result := await _api_request(
+		HTTPClient.METHOD_GET, "/partidas/matches/versus/open", {}, null, "detail"
+	)
+	if _match_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Array:
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	versus_matches_loaded.emit(payload)
+
+
+func _update_versus_progress_async(match_id: String, progress: float) -> void:
+	if match_id.is_empty() or not is_finite(progress) or progress < 0.0 or progress > 1.0:
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_PUT,
+		"/partidas/matches/versus/" + match_id.uri_encode() + "/progress",
+		{}, {"progress": progress}, "detail"
+	)
+	_match_request_failed(result)
+
+
+func _load_versus_progress_async(match_id: String) -> void:
+	if match_id.is_empty():
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_GET,
+		"/partidas/matches/versus/" + match_id.uri_encode() + "/progress",
+		{}, null, "detail"
+	)
+	if _match_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if not payload is Dictionary:
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	versus_progress_received.emit(payload)
+
+
+func _submit_versus_solution_async(match_id: String, payload: Dictionary) -> void:
+	if match_id.is_empty() or not _valid_solution_payload(payload):
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_POST,
+		"/partidas/matches/versus/" + match_id.uri_encode() + "/submit",
+		{}, payload, "detail"
+	)
+	if _match_request_failed(result):
+		return
+	var data: Variant = result.get("data", null)
+	if not data is Dictionary or SafeText.text(data.get("winnerId"), "").is_empty():
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	versus_result_received.emit(data)
+
+
+func _valid_solution_payload(payload: Dictionary) -> bool:
+	var positions: Variant = payload.get("positions", null)
+	if not (positions is Array) or positions.is_empty():
+		return false
+	var seen := {}
+	for position: Variant in positions:
+		if not position is Dictionary:
+			return false
+		var character_id := SafeText.text(position.get("characterId"), "")
+		if character_id.is_empty() or seen.has(character_id):
+			return false
+		seen[character_id] = true
+		if not (position.get("x") is int) or not (position.get("y") is int):
+			return false
+		if int(position["x"]) < 0 or int(position["y"]) < 0:
+			return false
+	return true
+
+
+func _match_request_failed(result: Dictionary) -> bool:
+	if bool(result.get("transport_error", false)):
+		api_error.emit(0, "CONNECTION_ERROR")
+		return true
+	var status := int(result.get("status", 0))
+	if status < 200 or status >= 300:
+		api_error.emit(status, SafeText.text(result.get("message"), _stable_code(status)))
+		return true
+	return false
 
 
 func _not_implemented(method_name: String) -> void:

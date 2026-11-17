@@ -2,8 +2,10 @@
 
 ## Requisitos
 
-- Godot 4.7.2 estable en la ruta configurada en `tests/run_all.ps1`.
-- Python 3 disponible como `python` en `PATH`; el stub usa solo la biblioteca estándar.
+- Godot 4.7.2 estable. El runner lo detecta desde `PATH`, desde
+  `DEATHDOKU_GODOT_EXECUTABLE` o desde `Downloads/Godot_v4.7.2-full`.
+- Python 3 disponible como `python`; si no existe, el runner inicia el stub con
+  Docker usando la imagen local `thedeathdoku-partidas-service:latest`.
 - PowerShell 5.1 o posterior.
 - Puerto local disponible. El stub escucha solo en `127.0.0.1`.
 
@@ -39,6 +41,9 @@ Las pruebas de colocación invocan señales y callbacks de interfaz directamente
 
 `verify_classic.gd` cubre la creación de una partida CLASSIC, el UUID del intento,
 el envío de posiciones y la reutilización del mismo `attemptId` en un reintento.
+`verify_timed_versus.gd` comprueba las rutas reales del cliente para partidas
+TIMED y VERSUS, el envío de posiciones, progreso y la propagación de errores del
+servicio usando únicamente el servidor HTTP local de pruebas.
 
 ## Controles negativos
 

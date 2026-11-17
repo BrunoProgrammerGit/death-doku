@@ -78,11 +78,16 @@ func _typed_engine_variables(source: String) -> Dictionary:
 	var declaration := RegEx.new()
 	declaration.compile("\\bvar\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?::\\s*([A-Z][A-Za-z0-9_]*)\\s*)?(?::=|=)\\s*([A-Z][A-Za-z0-9_]*)\\.new\\s*\\(")
 	for found in declaration.search_all(source):
+		var variable_name := found.get_string(1)
 		var engine_class := found.get_string(2)
 		if not ClassDB.class_exists(engine_class):
 			engine_class = found.get_string(3)
 		if ClassDB.class_exists(engine_class):
-			result[found.get_string(1)] = engine_class
+			result[variable_name] = engine_class
+		else:
+			# A custom GDScript class can reuse a local name previously assigned
+			# to an engine object. Do not attribute its properties to that object.
+			result.erase(variable_name)
 	return result
 
 

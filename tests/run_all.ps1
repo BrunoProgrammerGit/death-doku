@@ -9,11 +9,19 @@ param(
 $ErrorActionPreference = 'Stop'
 $ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $OutputRoot = Join-Path $PSScriptRoot 'out'
-$Godot = 'C:\Users\USUARIO\Downloads\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64.exe'
+$GodotCandidates = @(
+	$env:DEATHDOKU_GODOT_EXECUTABLE,
+	(Get-Command godot -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source),
+	(Join-Path $env:USERPROFILE 'Downloads\Godot_v4.7.2-full\Godot_v4.7.2-stable_win64.exe'),
+	(Join-Path $env:USERPROFILE 'Downloads\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64.exe')
+) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) }
+$Godot = $GodotCandidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
 $ForbiddenPattern = '(?i)SCRIPT ERROR|Invalid assignment|Nonexistent function|Invalid call'
 $Failures = 0
 $SuiteTimer = [System.Diagnostics.Stopwatch]::StartNew()
 $StubProcess = $null
+$StubContainerName = ''
+$DockerCommand = $null
 $InitialUidFiles = @{}
 Get-ChildItem -LiteralPath $PSScriptRoot -Recurse -File -Filter '*.gd.uid' | ForEach-Object { $InitialUidFiles[$_.FullName] = $true }
 $EnvironmentNames = @('DEATHDOKU_TEST_STUB_BASE', 'DEATHDOKU_API_BASE', 'DEATHDOKU_KEYCLOAK_BASE')
@@ -92,9 +100,19 @@ function Invoke-GodotCheck([string]$Name, [string[]]$GodotArgs, [string]$Expecte
 
 New-Item -ItemType Directory -Path $OutputRoot -Force | Out-Null
 $PythonCommand = Get-Command python -ErrorAction SilentlyContinue
-if ($null -eq $PythonCommand) {
-	Write-Host 'Python 3 is required. Install Python and make python available on PATH.'
+if ($null -ne $PythonCommand -and $PythonCommand.Source -like '*\WindowsApps\*') {
+	$PythonCommand = $null
+}
+if ($null -eq $Godot) {
+	Write-Host 'Godot executable not found. Set DEATHDOKU_GODOT_EXECUTABLE to its full path.'
 	exit 2
+}
+if ($null -eq $PythonCommand) {
+	$DockerCommand = Get-Command docker -ErrorAction SilentlyContinue
+	if ($null -eq $DockerCommand) {
+		Write-Host 'Python 3 or Docker Desktop with the partidas-service image is required for the local HTTP stub.'
+		exit 2
+	}
 }
 
 try {
@@ -102,11 +120,25 @@ try {
 	$stubStdout = Join-Path $OutputRoot 'stub.stdout.log'
 	$stubStderr = Join-Path $OutputRoot 'stub.stderr.log'
 	$stubArgs = '"{0}" --host 127.0.0.1 --port {1}' -f $stubPath, $Port
-	$StubProcess = Start-Process -FilePath $PythonCommand.Source -ArgumentList $stubArgs -WorkingDirectory $ProjectRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stubStdout -RedirectStandardError $stubStderr
+	if ($null -ne $PythonCommand) {
+		$StubProcess = Start-Process -FilePath $PythonCommand.Source -ArgumentList $stubArgs -WorkingDirectory $ProjectRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stubStdout -RedirectStandardError $stubStderr
+	} else {
+		$StubContainerName = "deathdoku-godot-test-$PID-$Port"
+		$testsMount = 'type=bind,source={0},target=/tests,readonly' -f $PSScriptRoot.Replace('\', '/')
+		$dockerArgs = @(
+			'run', '--rm', '--detach', '--name', $StubContainerName,
+			'--publish', "127.0.0.1:${Port}:18180",
+			'--mount', $testsMount,
+			'--entrypoint', 'python', 'thedeathdoku-partidas-service:latest',
+			'/tests/stub_http.py', '--host', '0.0.0.0', '--port', '18180'
+		)
+		$containerResult = & $DockerCommand.Source @dockerArgs 2>&1
+		if ($LASTEXITCODE -ne 0) { throw "Docker could not start the test stub: $containerResult" }
+	}
 	$stubReady = $false
 	$readyTimer = [System.Diagnostics.Stopwatch]::StartNew()
 	while ($readyTimer.Elapsed.TotalSeconds -lt 20) {
-		if ($StubProcess.HasExited) { break }
+		if ($null -ne $StubProcess -and $StubProcess.HasExited) { break }
 		try {
 			Invoke-RestMethod -Uri "http://127.0.0.1:$Port/__state" -TimeoutSec 1 | Out-Null
 			$stubReady = $true
@@ -126,7 +158,8 @@ try {
 		@{ Path = 'res://tests/verify_ui_strict.gd'; Name = 'verify_ui_strict' },
 		@{ Path = 'res://tests/verify_case_library.gd'; Name = 'verify_case_library' },
 		@{ Path = 'res://tests/verify_board.gd'; Name = 'verify_board' },
-		@{ Path = 'res://tests/verify_classic.gd'; Name = 'verify_classic' }
+		@{ Path = 'res://tests/verify_classic.gd'; Name = 'verify_classic' },
+		@{ Path = 'res://tests/verify_timed_versus.gd'; Name = 'verify_timed_versus' }
 	)
 	foreach ($extra in $AdditionalScript) {
 		$shortName = [System.IO.Path]::GetFileNameWithoutExtension($extra.Replace('res://', ''))
@@ -145,6 +178,9 @@ try {
 	if ($null -ne $StubProcess -and -not $StubProcess.HasExited) {
 		try { Stop-Process -Id $StubProcess.Id -Force -ErrorAction Stop } catch {}
 		try { $StubProcess.WaitForExit() } catch {}
+	}
+	if (-not [string]::IsNullOrEmpty($StubContainerName) -and $null -ne $DockerCommand) {
+		try { & $DockerCommand.Source stop $StubContainerName | Out-Null } catch {}
 	}
 	Get-ChildItem -LiteralPath $PSScriptRoot -Recurse -File -Filter '*.gd.uid' | ForEach-Object {
 		if (-not $InitialUidFiles.ContainsKey($_.FullName)) { Remove-Item -LiteralPath $_.FullName -Force }
