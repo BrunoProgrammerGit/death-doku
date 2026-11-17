@@ -1,9 +1,9 @@
 class_name DeathDokuGameBoard extends Control
 
 const GOLD := Color("#A77D36")
-const MUTED := Color("#625E58")
+const MUTED := Color("#6E6259")
 const ACCENT_RED := Color("#C94D48")
-const INK := Color("#222222")
+const INK := Color("#1E1815")
 const PAPER := Color("#F3EFE6")
 const PAPER_BORDER := Color("#C8BFA8")
 const CATEGORY_BACKGROUNDS := {
@@ -19,6 +19,7 @@ const SafeText := preload("res://core/SafeText.gd")
 const BoardPositionState = preload("res://scenes/board/BoardPositionState.gd")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 const PIXEL_ICON_SCRIPT = preload("res://scenes/board/PixelArtIcon.gd")
+const TUTORIAL_OVERLAY_SCRIPT = preload("res://scenes/board/TutorialOverlay.gd")
 const FORENSIC_BACKGROUND: Texture2D = preload("res://Imagenes/Fondo.png")
 
 var case_data: Dictionary = {}
@@ -29,6 +30,9 @@ var positions: Array[Dictionary]:
 var selected_cell: DeathDokuBoardCell
 var selected_character: Dictionary = {}
 var mark_mode: bool = false
+var draft_mode: bool = false
+var erase_mode: bool = false
+var auto_x_mode: bool = false
 var elapsed_seconds: int = 0
 var time_limit_seconds: int = 600
 var timed_match_id: String = ""
@@ -69,6 +73,12 @@ var _folder_transition_title: Label
 var _folder_transition_cover_title: Label
 var _folder_transition_status: Label
 var _mark_toggle: CheckButton
+var _draft_toggle: CheckButton
+var _erase_toggle: CheckButton
+var _auto_x_toggle: CheckButton
+var _action_row: HBoxContainer
+var _tutorial_overlay: CanvasLayer
+var _tutorial_pending: bool = false
 var _opponent_progress: ProgressBar
 var _progress_label: Label
 var _background_image: TextureRect
@@ -98,6 +108,10 @@ func _ready() -> void:
 	)
 	_status.text = tr("BOARD_LOADING_CASE")
 	_show_case_folder_cover()
+	if bool(case_data.get("localTutorial", false)):
+		case_data["offlineDemo"] = true
+		_on_case_loaded(case_data)
+		return
 	APIService.load_case(SafeText.text(case_data.get("id"), ""))
 
 
@@ -143,7 +157,7 @@ func _build_interface() -> void:
 	_background_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_background_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_background_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_background_image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	_background_image.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_background_image.modulate.a = 1.0
 	_background_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_background_image.visible = true
@@ -201,6 +215,9 @@ func _build_interface() -> void:
 	_timer_label.add_theme_color_override("font_color", INK)
 	_timer_label.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.paper_panel(4.0))
 	header.add_child(_timer_label)
+	var tutorial_button := _button(tr("UI_TUTORIAL"))
+	tutorial_button.pressed.connect(_show_tutorial)
+	header.add_child(tutorial_button)
 	var back_button := _button(tr("UI_BACK"))
 	back_button.pressed.connect(_leave_board)
 	header.add_child(back_button)
@@ -304,22 +321,44 @@ func _build_interface() -> void:
 	notes_row.add_theme_constant_override("separation", 8)
 	side.add_child(notes_row)
 	_mark_toggle = CheckButton.new()
-	_mark_toggle.text = "X"
+	_mark_toggle.text = tr("BOARD_MODE_X")
 	_mark_toggle.tooltip_text = tr("BOARD_MARK_EMPTY")
+	_mark_toggle.toggle_mode = true
 	_style_button(_mark_toggle)
 	_mark_toggle.toggled.connect(_on_mark_mode_toggled)
 	notes_row.add_child(_mark_toggle)
+	_draft_toggle = CheckButton.new()
+	_draft_toggle.text = tr("BOARD_MODE_DRAFT")
+	_draft_toggle.tooltip_text = tr("BOARD_MODE_DRAFT_TOOLTIP")
+	_draft_toggle.toggle_mode = true
+	_style_button(_draft_toggle)
+	_draft_toggle.toggled.connect(_on_draft_mode_toggled)
+	notes_row.add_child(_draft_toggle)
+	_erase_toggle = CheckButton.new()
+	_erase_toggle.text = tr("BOARD_MODE_ERASE")
+	_erase_toggle.tooltip_text = tr("BOARD_MODE_ERASE_TOOLTIP")
+	_erase_toggle.toggle_mode = true
+	_style_button(_erase_toggle)
+	_erase_toggle.toggled.connect(_on_erase_mode_toggled)
+	notes_row.add_child(_erase_toggle)
+	_auto_x_toggle = CheckButton.new()
+	_auto_x_toggle.text = tr("BOARD_AUTO_X")
+	_auto_x_toggle.tooltip_text = tr("BOARD_AUTO_X_TOOLTIP")
+	_auto_x_toggle.toggle_mode = true
+	_style_button(_auto_x_toggle)
+	_auto_x_toggle.toggled.connect(_on_auto_x_toggled)
+	notes_row.add_child(_auto_x_toggle)
 
-	var action_row := HBoxContainer.new()
-	action_row.alignment = BoxContainer.ALIGNMENT_END
-	action_row.add_theme_constant_override("separation", 8)
-	side.add_child(action_row)
+	_action_row = HBoxContainer.new()
+	_action_row.alignment = BoxContainer.ALIGNMENT_END
+	_action_row.add_theme_constant_override("separation", 8)
+	side.add_child(_action_row)
 	var hint_button := _button(tr("BOARD_GET_HINT"))
 	hint_button.pressed.connect(_request_hint)
-	action_row.add_child(hint_button)
-	var validate_button := _button(tr("BOARD_VALIDATE"))
+	_action_row.add_child(hint_button)
+	var validate_button := _button(tr("BOARD_VALIDATE"), true)
 	validate_button.pressed.connect(_validate_solution)
-	action_row.add_child(validate_button)
+	_action_row.add_child(validate_button)
 
 	var footer := HBoxContainer.new()
 	layout.add_child(footer)
@@ -544,6 +583,74 @@ func _finish_case_folder_transition() -> void:
 	_folder_transition_title = null
 	_folder_transition_cover_title = null
 	_folder_transition_status = null
+	call_deferred("_start_tutorial_if_pending")
+
+
+func _start_tutorial_if_pending() -> void:
+	if not _tutorial_pending or not is_inside_tree():
+		return
+	_tutorial_pending = false
+	_show_tutorial()
+
+
+func _show_tutorial() -> void:
+	if cells.is_empty() or case_data.is_empty():
+		_status.text = tr("BOARD_LOADING_CASE")
+		return
+	if is_instance_valid(_tutorial_overlay):
+		_tutorial_overlay.call("restart")
+		return
+	var steps: Array[Dictionary] = _tutorial_steps()
+	_tutorial_overlay = TUTORIAL_OVERLAY_SCRIPT.new() as CanvasLayer
+	_tutorial_overlay.name = "TutorialOverlay"
+	_tutorial_overlay.call("configure", steps)
+	_tutorial_overlay.connect("completed", _on_tutorial_finished)
+	add_child(_tutorial_overlay)
+
+
+func _tutorial_steps() -> Array[Dictionary]:
+	var steps: Array[Dictionary] = [
+		{
+			"text_key": "TUTORIAL_WELCOME",
+			"target": null
+		},
+		{
+			"text_key": "TUTORIAL_BOARD",
+			"target": _board_panel
+		},
+		{
+			"text_key": "TUTORIAL_CLUES",
+			"target": _side_panel
+		},
+		{
+			"text_key": "TUTORIAL_X_MODE",
+			"target": _mark_toggle
+		},
+		{
+			"text_key": "TUTORIAL_AUTO_X",
+			"target": _auto_x_toggle
+		},
+		{
+			"text_key": "TUTORIAL_DRAFT",
+			"target": [_draft_toggle, _erase_toggle]
+		},
+		{
+			"text_key": "TUTORIAL_HINT_VALIDATE",
+			"target": _action_row
+		}
+	]
+	return steps
+
+
+func _on_tutorial_finished() -> void:
+	_tutorial_pending = false
+	_close_tutorial()
+
+
+func _close_tutorial() -> void:
+	if is_instance_valid(_tutorial_overlay):
+		_tutorial_overlay.queue_free()
+	_tutorial_overlay = null
 
 
 func _connect_api_signals() -> void:
@@ -637,6 +744,7 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		selected_character.clear()
 		_hint_history.clear()
 		hint_level = 1
+		_close_tutorial()
 	_rendered_case_id = new_case_id
 	case_data = dto
 	APIService.selected_case = dto
@@ -657,6 +765,10 @@ func _on_case_loaded(dto: Dictionary) -> void:
 	_build_character_cards(dto.get("characters", []))
 	_render_clues()
 	var local_practice := APIService.offline_mode or bool(dto.get("offlineDemo", false))
+	_tutorial_pending = (
+		new_case_id == OfflineDemoCase.CASE_ID
+		and (APIService.offline_mode or bool(dto.get("offlineDemo", false)))
+	)
 	_status.text = tr("OFFLINE_DEMO_STATUS") if local_practice else tr("BOARD_READY")
 	if local_practice:
 		if APIService.selected_mode == "timed":
@@ -1007,6 +1119,8 @@ func _render_object_legend(
 		if not cell_dto is Dictionary:
 			continue
 		var object_info: Dictionary = objects_by_coordinate.get(key, {})
+		if bool(object_info.get("multiCell", false)) and not bool(object_info.get("isOverlayAnchor", false)):
+			continue
 		var visual_value: Variant = cell_dto.get("visual", {})
 		var visual: Dictionary = visual_value if visual_value is Dictionary else {}
 		var visual_id := SafeText.text(
@@ -1019,13 +1133,8 @@ func _render_object_legend(
 			item_label = SafeText.text(cell_dto.get("name"), "")
 		if item_label.is_empty():
 			item_label = tr("BOARD_OBJECT")
-		var object_ids: Array = object_info.get("ids", [])
-		var object_id_strings := PackedStringArray()
-		for object_id: Variant in object_ids:
-			object_id_strings.append(str(object_id))
-		var unique_key := "|".join(object_id_strings) if not object_ids.is_empty() else visual_id
-		if unique_key.is_empty():
-			unique_key = item_label.to_lower()
+		item_label = _object_legend_display_label(item_label, visual_id)
+		var unique_key := _object_legend_unique_key(item_label, visual_id)
 		var can_occupy := bool(cell_dto.get("occupable", false))
 		var seen_group := seen_occupiable if can_occupy else seen_blocked
 		if seen_group.has(unique_key):
@@ -1037,9 +1146,39 @@ func _render_object_legend(
 		if legend.get_child_count() == 0:
 			var empty_label := Label.new()
 			empty_label.text = tr("BOARD_NO_OBJECTS")
-			empty_label.add_theme_font_size_override("font_size", 10)
+			empty_label.add_theme_font_size_override("font_size", 12)
 			empty_label.add_theme_color_override("font_color", MUTED)
 			legend.add_child(empty_label)
+
+
+func _object_legend_unique_key(item_label: String, visual_id: String) -> String:
+	var normalized_visual_id := visual_id.strip_edges().to_lower()
+	if normalized_visual_id in ["obstacle.carpet", "obstacle.carpet.double"]:
+		return "carpet"
+	if normalized_visual_id in ["obstacle.table", "obstacle.table.double"]:
+		return "table"
+	var normalized_label := item_label.strip_edges().to_lower()
+	if normalized_label == tr("BOARD_OBJECT").strip_edges().to_lower() and not normalized_visual_id.is_empty():
+		return normalized_visual_id
+	return normalized_label if not normalized_label.is_empty() else normalized_visual_id
+
+
+func _object_legend_display_label(item_label: String, visual_id: String) -> String:
+	var normalized_visual_id := visual_id.strip_edges().to_lower()
+	var normalized_label := item_label.strip_edges().to_lower()
+	if (
+		normalized_visual_id in ["obstacle.table", "obstacle.table.double"]
+		or normalized_label.begins_with("mesa ")
+		or normalized_label.begins_with("table ")
+	):
+		return tr("BOARD_TABLE_OBJECT")
+	if (
+		normalized_visual_id in ["obstacle.carpet", "obstacle.carpet.double"]
+		or normalized_label.begins_with("alfombra ")
+		or normalized_label.begins_with("rug ")
+	):
+		return tr("BOARD_CARPET_OBJECT")
+	return item_label
 
 
 func _add_object_legend_item(
@@ -1078,8 +1217,9 @@ func _add_object_legend_item(
 	label.custom_minimum_size.x = 70
 	label.clip_text = true
 	label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	label.add_theme_font_size_override("font_size", 10)
+	label.add_theme_font_size_override("font_size", 12)
 	label.add_theme_color_override("font_color", INK)
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	content.add_child(label)
 
 
@@ -1365,11 +1505,13 @@ func assign_character(cell: DeathDokuBoardCell, character: Dictionary) -> bool:
 	if dragged_character_id.is_empty():
 		_status.text = tr("BOARD_CHARACTER_ID_MISSING")
 		return false
-	if mark_mode:
+	if draft_mode:
 		if not can_place_character(cell, dragged_character_id):
 			return false
-		var candidate_name := SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN"))
-		return cell.add_candidate_mark(candidate_name)
+		var draft_name := SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN"))
+		if cell.empty_marked:
+			cell.set_empty_mark(false)
+		return cell.add_candidate_mark(draft_name)
 	if not cell.occupable:
 		return false
 	if not _position_state.place(dragged_character_id, cell.cell_x, cell.cell_y):
@@ -1379,13 +1521,17 @@ func assign_character(cell: DeathDokuBoardCell, character: Dictionary) -> bool:
 	var character_name := SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN"))
 	_sync_position_views()
 	cell.set_character(dragged_character_id, character_name)
+	if auto_x_mode:
+		_mark_auto_x_for_row_and_column(cell)
 	_animate_cell(cell, GOLD)
 	_send_versus_progress()
 	return true
 
 
 func can_place_character(cell: DeathDokuBoardCell, character_id: String) -> bool:
-	if mark_mode:
+	if erase_mode:
+		return false
+	if draft_mode:
 		return (
 			cell.occupable
 			and cell.character_id.is_empty()
@@ -1396,11 +1542,70 @@ func can_place_character(cell: DeathDokuBoardCell, character_id: String) -> bool
 
 func _on_mark_mode_toggled(enabled: bool) -> void:
 	mark_mode = enabled
+	if enabled:
+		_disable_other_cell_modes("x")
 	_status.text = tr("BOARD_CANDIDATE_HINT") if enabled else tr("BOARD_READY")
+
+
+func _on_draft_mode_toggled(enabled: bool) -> void:
+	draft_mode = enabled
+	if enabled:
+		_disable_other_cell_modes("draft")
+	_status.text = tr("BOARD_DRAFT_STATUS") if enabled else tr("BOARD_READY")
+
+
+func _on_erase_mode_toggled(enabled: bool) -> void:
+	erase_mode = enabled
+	if enabled:
+		_disable_other_cell_modes("erase")
+	_status.text = tr("BOARD_ERASE_STATUS") if enabled else tr("BOARD_READY")
+
+
+func _disable_other_cell_modes(active_mode: String) -> void:
+	if active_mode != "x":
+		mark_mode = false
+		if is_instance_valid(_mark_toggle):
+			_mark_toggle.set_pressed_no_signal(false)
+	if active_mode != "draft":
+		draft_mode = false
+		if is_instance_valid(_draft_toggle):
+			_draft_toggle.set_pressed_no_signal(false)
+	if active_mode != "erase":
+		erase_mode = false
+		if is_instance_valid(_erase_toggle):
+			_erase_toggle.set_pressed_no_signal(false)
+
+
+func _on_auto_x_toggled(enabled: bool) -> void:
+	auto_x_mode = enabled
+	_status.text = tr("BOARD_AUTO_X_STATUS") if enabled else tr("BOARD_READY")
+
+
+func _mark_auto_x_for_row_and_column(placed_cell: DeathDokuBoardCell) -> void:
+	for cell in cells:
+		if (
+			cell == placed_cell
+			or not cell.occupable
+			or not cell.character_id.is_empty()
+			or cell.empty_marked
+		):
+			continue
+		if cell.cell_x == placed_cell.cell_x or cell.cell_y == placed_cell.cell_y:
+			cell.set_empty_mark(true)
 
 
 func _on_cell_pressed(cell: DeathDokuBoardCell) -> void:
 	selected_cell = cell
+	if erase_mode:
+		var removed_character := not cell.character_id.is_empty()
+		if removed_character:
+			_position_state.remove_at(cell.cell_x, cell.cell_y)
+			cell.clear_character()
+			_send_versus_progress()
+		cell.clear_marks()
+		if removed_character:
+			_animate_cell(cell, GOLD)
+		return
 	if mark_mode:
 		if not cell.toggle_empty_mark():
 			_status.text = tr("BOARD_MARK_X_UNAVAILABLE")
@@ -1852,26 +2057,21 @@ func _section_header(text: String, icon_kind: String) -> HBoxContainer:
 	return header
 
 
-func _button(text: String) -> Button:
+func _button(text: String, primary: bool = false) -> Button:
 	var button := Button.new()
 	button.text = text
-	_style_button(button)
+	_style_button(button, primary)
 	return button
 
 
-func _style_button(button: Button) -> void:
-	var button_width := minf(140.0, maxf(92.0, button.text.length() * 6.5 + 24.0))
+func _style_button(button: Button, primary: bool = false) -> void:
+	var horizontal_padding := 48.0 if button is CheckButton else 24.0
+	var button_width := minf(
+		140.0, maxf(92.0, button.text.length() * 6.5 + horizontal_padding)
+	)
 	button.custom_minimum_size = Vector2(button_width, 34)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	button.add_theme_font_size_override("font_size", 15)
-	button.add_theme_color_override("font_color", Color("#1E1E1E"))
-	button.add_theme_color_override("font_hover_color", INK)
-	button.add_theme_color_override("font_pressed_color", INK)
-	button.add_theme_color_override("font_disabled_color", Color("#8C8880"))
-	button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
-	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
-	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#E8D0A2")))
-	button.add_theme_stylebox_override("focus", PIXEL_UI_STYLE.button(Color.WHITE))
-	button.add_theme_stylebox_override("disabled", PIXEL_UI_STYLE.button(Color("#EEE8DA")))
+	button.add_theme_font_size_override("font_size", 13 if not primary else 14)
+	PIXEL_UI_STYLE.style_button(button, primary)
 	button.pivot_offset = Vector2(button_width / 2.0, 17)
 	UIManager.bind_hover(button)

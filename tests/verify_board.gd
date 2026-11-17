@@ -28,6 +28,8 @@ func _run() -> void:
 	await _test_offline_demo_case_fallback()
 	await _test_board_dimensions()
 	await _test_case_visuals_and_interaction()
+	await _test_object_legend_deduplication()
+	await _test_erase_mode()
 	await _test_case_reset()
 	var exit_code := TestSupport.finish("verify_board")
 	_board.queue_free()
@@ -98,10 +100,9 @@ func _test_case_folder_transition() -> void:
 		_board.get("_folder_transition_overlay") == null,
 		"successful case load animates the folder open and reveals the board"
 	)
-
-
 func _test_offline_demo_case_fallback() -> void:
 	var demo_summary := OfflineDemoCase.load_summary()
+	var demo_document := OfflineDemoCase.load_document()
 	TestSupport.check(
 		demo_summary.get("id") == OfflineDemoCase.CASE_ID,
 		"offline demo summary loads from its JSON document"
@@ -131,9 +132,81 @@ func _test_offline_demo_case_fallback() -> void:
 		(_board.get("_status") as Label).text == _board.tr("OFFLINE_DEMO_STATUS"),
 		"local demo case is clearly marked as offline"
 	)
+	for _frame in 180:
+		if _board.get_node_or_null("TutorialOverlay") != null:
+			break
+		await process_frame
+	var tutorial := _board.get_node_or_null("TutorialOverlay") as CanvasLayer
+	TestSupport.check(
+		tutorial != null
+		and int(tutorial.get("layer")) == 100
+		and (_board.get("_tutorial_overlay") as CanvasLayer) == tutorial,
+		"offline demo opens its tutorial in a top-level canvas layer"
+	)
+	if tutorial != null:
+		var tutorial_step := tutorial.get("_step_label") as Label
+		TestSupport.check(
+			tutorial_step != null
+			and tutorial_step.text == (_board.tr("TUTORIAL_STEP") + " 1/7"),
+			"tutorial begins at the first of seven steps"
+		)
+		var tutorial_buttons := _button_texts(tutorial)
+		TestSupport.check(
+			tutorial_buttons.has(_board.tr("TUTORIAL_SKIP"))
+			and tutorial_buttons.has(_board.tr("TUTORIAL_NEXT")),
+			"tutorial provides skip and next actions"
+		)
+		var tutorial_next := tutorial.get("_next_button") as Button
+		var tutorial_next_style := tutorial_next.get_theme_stylebox("normal") as StyleBoxFlat
+		TestSupport.check(
+			tutorial_next.get_theme_color("font_color") == Color("#1E1815")
+			and tutorial_next_style.bg_color == Color("#F7F1E3")
+			and (tutorial.get("_message_label") as Label).get_theme_font_size("font_size") >= 14,
+			"tutorial actions and copy keep readable pixel-paper contrast"
+		)
+		for _step in 6:
+			tutorial.call("_advance")
+		TestSupport.check(
+			(tutorial.get("_step_label") as Label).text == (_board.tr("TUTORIAL_STEP") + " 7/7")
+			and (tutorial.get("_next_button") as Button).text == _board.tr("TUTORIAL_FINISH"),
+			"last tutorial step offers the finish action"
+		)
+		tutorial.call("_advance")
+		await process_frame
+		TestSupport.check(
+			_board.get("_tutorial_overlay") == null,
+			"finishing the tutorial leaves the offline case open for free play"
+		)
+	var tutorial_button: Button
+	for button: Button in _buttons(_board):
+		if button.text == _board.tr("UI_TUTORIAL"):
+			tutorial_button = button
+			break
+	if tutorial_button != null:
+		tutorial_button.pressed.emit()
+		await process_frame
+	TestSupport.check(
+		tutorial_button != null
+		and _board.get_node_or_null("TutorialOverlay") != null,
+		"game-board Tutorial button reopens the guided interface"
+	)
+	var reopened_tutorial := _board.get_node_or_null("TutorialOverlay") as CanvasLayer
+	if reopened_tutorial != null:
+		var skip_tutorial: Button
+		for button: Button in _buttons(reopened_tutorial):
+			if button.text == _board.tr("TUTORIAL_SKIP"):
+				skip_tutorial = button
+				break
+		if skip_tutorial != null:
+			skip_tutorial.pressed.emit()
+			await process_frame
+	TestSupport.check(
+		_board.get("_tutorial_overlay") == null,
+		"skipping the reopened tutorial returns to the game board"
+	)
 	var demo_characters := _board.get("_characters") as GridContainer
 	TestSupport.check(
-		demo_characters.get_child_count() == 4,
+		demo_characters.get_child_count() == (demo_document.get("characters", []) as Array).size(),
 		"local demo renders all suspect and victim character cards"
 	)
 	var demo_character := demo_characters.get_child(0) as DeathDokuCharacterCard
@@ -147,20 +220,33 @@ func _test_offline_demo_case_fallback() -> void:
 		and demo_character.custom_minimum_size.y >= 194.0,
 		"character cards use pixel-wood frames and crisp portrait scaling"
 	)
+	TestSupport.check(
+		demo_character.clue_panel is MarginContainer
+		and demo_character.victim_note_panel is MarginContainer,
+		"character clues and victim note share the card without nested frames"
+	)
 	var clue_panel_rect := demo_character.clue_panel.get_global_rect()
 	var card_rect := demo_character.get_global_rect()
 	TestSupport.check(
 		clue_panel_rect.position.y >= card_rect.position.y
 		and clue_panel_rect.end.y <= card_rect.end.y
 		and demo_character.clue_label.get_combined_minimum_size().y <= demo_character.clue_label.size.y + 1.0,
-		"character clue text stays within its paper strip and card frame"
+		"character clue text stays within the single card frame"
 	)
+	var demo_clue_text := ""
+	for clue: Dictionary in demo_document.get("clues", []):
+		if clue.get("characterId") == demo_character.character_data.get("id"):
+			demo_clue_text = str(clue.get("text", ""))
+			break
 	TestSupport.check(
-		(demo_character.get_node("Margin/Content/Clue/Label") as Label).text
-		== "Vi a Mateo junto a la mesa a las 21:00.",
+		(demo_character.get_node("Margin/Content/Clue/Label") as Label).text == demo_clue_text,
 		"local demo clue appears on its associated character card"
 	)
-	var victim_card := demo_characters.get_child(3) as DeathDokuCharacterCard
+	var victim_card: DeathDokuCharacterCard
+	for character_card: Node in demo_characters.get_children():
+		if str((character_card as DeathDokuCharacterCard).character_data.get("role", "")).to_upper() == "VICTIM":
+			victim_card = character_card as DeathDokuCharacterCard
+			break
 	var victim_data: Dictionary = victim_card.get("character_data")
 	TestSupport.check(
 		victim_data.get("name") == "Valeria Ríos"
@@ -242,8 +328,10 @@ func _test_offline_demo_case_fallback() -> void:
 	TestSupport.check(
 		back_button != null
 		and back_button.custom_minimum_size == Vector2(92, 34)
-		and back_button.get_theme_stylebox("normal") is StyleBoxTexture,
-		"header button keeps compact dimensions and pixel-paper styling"
+		and back_button.get_theme_stylebox("normal") is StyleBoxFlat
+		and (back_button.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Color("#F7F1E3")
+		and not (back_button.get_theme_stylebox("normal") as StyleBoxFlat).anti_aliasing,
+		"header button keeps compact dimensions and crisp high-contrast pixel styling"
 	)
 	var table_overlay := demo_overlay.get_node_or_null("MultiCellObject_demo-desk") as TextureRect
 	TestSupport.check(
@@ -298,10 +386,82 @@ func _test_board_dimensions() -> void:
 		"manual map zoom controls are removed while automatic sizing remains"
 	)
 	TestSupport.check(
-		button_texts.has("X")
-		and not button_texts.has(_board.tr("BOARD_NOTES")),
-		"one X button handles candidate notes and empty-cell marks"
+		button_texts.has(_board.tr("BOARD_MODE_X"))
+		and button_texts.has(_board.tr("BOARD_MODE_DRAFT"))
+		and button_texts.has(_board.tr("BOARD_MODE_ERASE"))
+		and button_texts.has(_board.tr("BOARD_AUTO_X")),
+		"X, draft, erase, and automatic X have independent toolbar toggles"
 	)
+	var mark_toggle := _board.get("_mark_toggle") as CheckButton
+	var draft_toggle := _board.get("_draft_toggle") as CheckButton
+	var erase_toggle := _board.get("_erase_toggle") as CheckButton
+	var auto_x_toggle := _board.get("_auto_x_toggle") as CheckButton
+	var validate_button: Button
+	for button: Button in _buttons(_board):
+		if button.text == _board.tr("BOARD_VALIDATE"):
+			validate_button = button
+			break
+	var toggle_pressed_style := mark_toggle.get_theme_stylebox("pressed") as StyleBoxFlat
+	var toggle_normal_style := mark_toggle.get_theme_stylebox("normal") as StyleBoxFlat
+	var primary_normal_style := validate_button.get_theme_stylebox("normal") as StyleBoxFlat
+	TestSupport.check(
+		mark_toggle.get_theme_color("font_color") == Color("#1E1815")
+		and mark_toggle.get_theme_color("font_hover_color") == Color("#1E1815")
+		and mark_toggle.get_theme_color("font_pressed_color") == Color("#FFFDF7")
+		and mark_toggle.get_theme_color("font_focus_color") == Color("#1E1815")
+		and mark_toggle.get_theme_color("font_disabled_color") == Color("#6E6259")
+		and toggle_pressed_style.bg_color == Color("#C86D3B")
+		and toggle_pressed_style.border_color == Color("#2B211B")
+		and not toggle_pressed_style.anti_aliasing
+		and toggle_pressed_style.corner_radius_top_left == 0,
+		"tool toggles expose explicit high-contrast colors and crisp pressed styling"
+	)
+	TestSupport.check(
+		toggle_pressed_style.content_margin_top == toggle_normal_style.content_margin_top + 2.0
+		and toggle_pressed_style.shadow_size == 0
+		and toggle_pressed_style.shadow_offset == Vector2(2, 2),
+		"pressed controls shift down with a hard, non-blurred pixel edge"
+	)
+	TestSupport.check(
+		validate_button != null
+		and validate_button.get_theme_color("font_color") == Color("#FFFDF7")
+		and primary_normal_style.bg_color == Color("#3D6B4F")
+		and primary_normal_style.border_color == Color("#1E2E24"),
+		"Validate deduction is a high-contrast forest-green primary action"
+	)
+	var line_edit_style := _board.theme.get_stylebox("normal", "LineEdit") as StyleBoxFlat
+	TestSupport.check(
+		line_edit_style.bg_color == Color("#FFFDF9")
+		and line_edit_style.border_color == Color("#2B211B")
+		and not line_edit_style.anti_aliasing
+		and line_edit_style.corner_radius_top_left == 0
+		and _board.theme.get_color("font_placeholder_color", "LineEdit") == Color("#6E6259"),
+		"shared LineEdit theme uses legible placeholder text on crisp bone-white fields"
+	)
+	mark_toggle.button_pressed = true
+	draft_toggle.button_pressed = true
+	TestSupport.check(
+		bool(_board.get("draft_mode"))
+		and not bool(_board.get("mark_mode"))
+		and not mark_toggle.button_pressed,
+		"toolbar signal connections enforce mutual exclusion between X and draft modes"
+	)
+	erase_toggle.button_pressed = true
+	TestSupport.check(
+		bool(_board.get("erase_mode"))
+		and not bool(_board.get("mark_mode"))
+		and not bool(_board.get("draft_mode")),
+		"erase mode is mutually exclusive with X and draft modes"
+	)
+	TestSupport.check(
+		auto_x_toggle.tooltip_text == _board.tr("BOARD_AUTO_X_TOOLTIP"),
+		"Auto-X exposes its row and column behavior in the tooltip"
+	)
+	draft_toggle.button_pressed = false
+	erase_toggle.button_pressed = false
+	auto_x_toggle.button_pressed = true
+	TestSupport.check(bool(_board.get("auto_x_mode")), "Auto-X toggle updates its board behavior state")
+	auto_x_toggle.button_pressed = false
 	var compact_buttons := true
 	for button: Button in _buttons(_board):
 		if button is DeathDokuCharacterCard:
@@ -454,57 +614,113 @@ func _test_case_visuals_and_interaction() -> void:
 	var candidate_cell := _cell_at(2, 0) as DeathDokuBoardCell
 	var positions_before_notes: int = _board.get("positions").size()
 	_board.call("_on_mark_mode_toggled", true)
+	candidate_cell.pressed.emit()
 	TestSupport.check(
-		bool(candidate_cell.call("_can_drop_data", Vector2.ZERO, {"kind": "character", "character": card_a.get("character_data")})),
-		"X mark mode accepts a dragged character as a candidate on a free cell"
-	)
-	candidate_cell.call("_drop_data", Vector2.ZERO, {"kind": "character", "character": card_a.get("character_data")})
-	candidate_cell.call("_drop_data", Vector2.ZERO, drag_data)
-	var candidate_grid := candidate_cell.get("_candidate_grid") as GridContainer
-	TestSupport.check(
-		candidate_cell.candidates == "EM"
-		and candidate_grid.get_child_count() == 2
-		and candidate_grid.size == Vector2(36, 36)
-		and (candidate_grid.get_child(0) as Label).text == "E"
-		and (candidate_grid.get_child(1) as Label).text == "M"
-		and (candidate_grid.get_child(0) as Label).get_theme_font_size("font_size") == 8,
-		"X mark mode adds small character initials to the cell like Sudoku candidates"
+		candidate_cell.empty_marked,
+		"Modo X marks an empty occupiable cell when clicked"
 	)
 	TestSupport.check(
-		candidate_cell.character_id.is_empty()
-		and _board.get("positions").size() == positions_before_notes,
-		"candidate notes do not place characters or enter the solution"
+		not bool(cell11.call("_can_drop_data", Vector2.ZERO, drag_data))
+		and not (cell11 as DeathDokuBoardCell).toggle_empty_mark(),
+		"blocked furniture cells cannot receive a manual X"
+	)
+	var person_a: Dictionary = card_a.get("character_data")
+	candidate_cell.call(
+		"_drop_data", Vector2.ZERO,
+		{"kind": "character", "character": person_a, "portrait": card_a.get_node("Margin/Content/Portrait").texture}
+	)
+	TestSupport.check(
+		candidate_cell.character_id == "person-a"
+		and not candidate_cell.empty_marked
+		and candidate_cell.candidates.is_empty(),
+		"dragging while Modo X is active places a definitive character, not a draft"
+	)
+	TestSupport.check(
+		_board.get("positions").size() == positions_before_notes,
+		"X-mode drag updates the real solution position"
 	)
 	candidate_cell.pressed.emit()
 	TestSupport.check(
-		candidate_cell.empty_marked
-		and candidate_cell.candidates.is_empty()
-		and bool((candidate_cell.get("_empty_mark_label") as Label).visible),
-		"clicking in X mark mode marks an empty cell and clears its candidate initials"
+		candidate_cell.character_id == "person-a",
+		"Modo X cannot replace or remove a definitive character"
 	)
-	candidate_cell.pressed.emit()
-	TestSupport.check(not candidate_cell.empty_marked, "clicking an X-marked cell removes the mark")
+	cell10.pressed.emit()
 	cell10.pressed.emit()
 	TestSupport.check(
-		cell10.get("character_id") == "person-a",
-		"X mark mode does not remove a character from an occupied cell"
+		not (cell10 as DeathDokuBoardCell).empty_marked,
+		"clicking an X-marked cell removes the mark"
+	)
+	cell10.pressed.emit()
+	TestSupport.check(
+		(cell10 as DeathDokuBoardCell).empty_marked,
+		"Modo X can mark and unmark a free cell without placing a character"
 	)
 	_board.call("_on_mark_mode_toggled", false)
+	_board.call("_on_draft_mode_toggled", true)
+	var draft_cell := _cell_at(1, 2) as DeathDokuBoardCell
+	var draft_drag := {
+		"kind": "character",
+		"character": person_a,
+		"portrait": card_a.get_node("Margin/Content/Portrait").texture
+	}
+	draft_cell.call("_drop_data", Vector2.ZERO, draft_drag)
+	draft_cell.call(
+		"_drop_data",
+		Vector2.ZERO,
+		{"kind": "character", "character": card_b.get("character_data")}
+	)
+	var candidate_grid := draft_cell.get("_candidate_grid") as GridContainer
+	var first_candidate := candidate_grid.get_child(0) as Label
+	var second_candidate := candidate_grid.get_child(1) as Label
+	TestSupport.check(
+		draft_cell.candidates == "EM"
+		and draft_cell.character_id.is_empty()
+		and first_candidate.text == "E"
+		and second_candidate.text == "M"
+		and candidate_grid.position == Vector2(2, 2)
+		and candidate_grid.size == Vector2(39, 39)
+		and first_candidate.get_theme_font_size("font_size") >= 11
+		and _board.get("positions").size() == positions_before_notes,
+		"Modo Borrador stacks multiple suspect initials in a top-left Sudoku candidate grid"
+	)
+	_board.call("_on_mark_mode_toggled", true)
+	TestSupport.check(
+		not bool(_board.get("draft_mode")) and bool(_board.get("mark_mode")),
+		"Modo X and Modo Borrador are mutually exclusive"
+	)
+	_board.call("_on_mark_mode_toggled", false)
+	_board.call("_on_draft_mode_toggled", false)
+	_board.call("_on_auto_x_toggled", true)
+	_board.call("assign_character", draft_cell, card_b.get("character_data"))
+	var auto_x_row := _cell_at(0, 2) as DeathDokuBoardCell
+	var auto_x_column := _cell_at(1, 0) as DeathDokuBoardCell
+	TestSupport.check(
+		draft_cell.character_id == "person-b"
+		and auto_x_row.empty_marked
+		and auto_x_column.empty_marked,
+		"Auto-X marks free occupiable cells in the definitive placement row and column"
+	)
+	TestSupport.check(
+		not (_cell_at(2, 2) as DeathDokuBoardCell).empty_marked
+		and not (cell11 as DeathDokuBoardCell).empty_marked,
+		"Auto-X never marks furniture cells"
+	)
+	_board.call("_on_auto_x_toggled", false)
 	var exported: Dictionary = _board.call("_solution_payload")
-	TestSupport.check(exported.get("positions", []).size() == 2, "export includes all placed characters")
+	TestSupport.check(exported.get("positions", []).size() == 2, "export includes all definitive placements but no drafts")
 	var exported_zero_based := false
 	for position: Dictionary in exported.get("positions", []):
-		if position.get("characterId") == "person-b" and int(position.get("x", -1)) == 0:
+		if position.get("characterId") == "person-b" and int(position.get("x", -1)) == 1:
 			exported_zero_based = true
 	TestSupport.check(exported_zero_based, "export uses zero-based x coordinates")
 
 	_board.call("_build_case_grid", dto)
 	await process_frame
 	TestSupport.check(_board.get("positions").size() == 2, "rebuilding same case preserves positions")
-	TestSupport.check(_cell_at(0, 0).get("character_id") == "person-b", "rebuild restores position presentation")
+	TestSupport.check(_cell_at(1, 2).get("character_id") == "person-b", "rebuild restores position presentation")
 	var card_after_rebuild: Node = (_board.get("_characters") as GridContainer).get_child(0)
 	card_after_rebuild.pressed.emit()
-	_cell_at(0, 0).pressed.emit()
+	_cell_at(2, 0).pressed.emit()
 	TestSupport.check(_board.get("positions").size() == 1, "clicking an occupied cell with no selection removes the character")
 
 	await process_frame
@@ -540,6 +756,72 @@ func _test_case_reset() -> void:
 	await _show_case(new_case)
 	TestSupport.check(_board.get("positions").is_empty(), "loading a different case resets character positions")
 	TestSupport.check((_board.get("_hint_history") as Array).is_empty(), "loading a different case resets progressive hints")
+
+
+func _test_object_legend_deduplication() -> void:
+	var dto := _make_case("legend-duplicates", 1, 9)
+	for cell: Dictionary in dto["cells"]:
+		if int(cell["x"]) < 2 or int(cell["x"]) >= 5:
+			cell["occupable"] = false
+	dto["objects"] = [
+		{"id": "bookcase-a", "type": "BOOKCASE", "name": "Estantería", "visualId": "obstacle.bookcase", "cells": [{"x": 0, "y": 0}]},
+		{"id": "bookcase-b", "type": "BOOKCASE", "name": "Estantería", "visualId": "obstacle.bookcase", "cells": [{"x": 1, "y": 0}]},
+		{"id": "carpet-single", "type": "CARPET", "name": "Alfombra sencilla", "visualId": "obstacle.carpet", "cells": [{"x": 2, "y": 0}]},
+		{"id": "carpet-double", "type": "CARPET", "name": "Alfombra doble", "visualId": "obstacle.carpet.double", "cells": [{"x": 3, "y": 0}, {"x": 4, "y": 0}]},
+		{"id": "table-single-a", "type": "TABLE", "name": "Mesa sencilla", "visualId": "obstacle.table", "cells": [{"x": 5, "y": 0}]},
+		{"id": "table-single-b", "type": "TABLE", "name": "Mesa sencilla", "visualId": "obstacle.table", "cells": [{"x": 6, "y": 0}]},
+		{"id": "table-double", "type": "TABLE", "name": "Mesa doble", "visualId": "obstacle.table.double", "cells": [{"x": 7, "y": 0}, {"x": 8, "y": 0}]}
+	]
+	await _show_case(dto)
+	await process_frame
+	var blocked_items := _texts((_board.get("_non_occupiable_legend") as HBoxContainer).get_children())
+	var occupiable_items := _texts((_board.get("_occupiable_legend") as HBoxContainer).get_children())
+	var carpet_count := 0
+	for item_label: String in occupiable_items:
+		if item_label.begins_with("Alfombra"):
+			carpet_count += 1
+	TestSupport.check(
+		blocked_items.count("Estantería") == 1,
+		"repeated non-occupiable objects share one legend entry"
+	)
+	TestSupport.check(
+		carpet_count == 1,
+		"single- and double-carpet variants share one legend entry"
+	)
+	TestSupport.check(
+		blocked_items.count("Mesa") == 1 and not blocked_items.has("Mesa doble") and not blocked_items.has("Mesa sencilla"),
+		"multiple simple and double tables display once with their base name"
+	)
+
+
+func _test_erase_mode() -> void:
+	var dto := _make_case("erase-case", 2, 3)
+	dto["characters"] = [
+		{"id": "person-a", "name": "Elena", "role": "SUSPECT"},
+		{"id": "person-b", "name": "Mario", "role": "SUSPECT"}
+	]
+	await _show_case(dto)
+	await process_frame
+	var placed_cell := _cell_at(0, 0) as DeathDokuBoardCell
+	var x_cell := _cell_at(1, 0) as DeathDokuBoardCell
+	var draft_cell := _cell_at(2, 0) as DeathDokuBoardCell
+	_board.call("assign_character", placed_cell, dto["characters"][0])
+	x_cell.set_empty_mark(true)
+	_board.call("_on_draft_mode_toggled", true)
+	_board.call("assign_character", draft_cell, dto["characters"][1])
+	_board.call("_on_erase_mode_toggled", true)
+	draft_cell.pressed.emit()
+	TestSupport.check(
+		draft_cell.candidates.is_empty(),
+		"erase mode clears draft candidate initials from a clicked cell"
+	)
+	x_cell.pressed.emit()
+	TestSupport.check(not x_cell.empty_marked, "erase mode clears an X from a clicked cell")
+	placed_cell.pressed.emit()
+	TestSupport.check(
+		placed_cell.character_id.is_empty() and _board.get("positions").is_empty(),
+		"erase mode removes a definitive character from the solution"
+	)
 
 
 func _make_case(case_id: String, rows: int, columns: int) -> Dictionary:

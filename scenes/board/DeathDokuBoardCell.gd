@@ -6,10 +6,11 @@ extends PanelContainer
 signal pressed
 
 const FLOOR_COLOR := Color("#F3EFE6")
-const INK := Color("#222222")
-const MUTED := Color("#625E58")
+const INK := Color("#1E1815")
+const MUTED := Color("#6E6259")
 const VISUAL_CATALOG := preload("res://data/case_visual_catalog.gd")
 const GRID_OVERLAY_SCRIPT := preload("res://scenes/board/BoardCellGridOverlay.gd")
+const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 
 var board: Node = null
 var cell_x: int = 0
@@ -100,7 +101,7 @@ func clear_character() -> void:
 
 func add_candidate_mark(initial: String) -> bool:
 	var mark := initial.strip_edges().substr(0, 1).to_upper()
-	if mark.is_empty() or _candidates.contains(mark):
+	if not occupable or not character_id.is_empty() or mark.is_empty() or _candidates.contains(mark):
 		return false
 	empty_marked = false
 	_candidates += mark
@@ -112,7 +113,13 @@ func add_candidate_mark(initial: String) -> bool:
 func toggle_empty_mark() -> bool:
 	if not occupable or not character_id.is_empty():
 		return false
-	empty_marked = not empty_marked
+	return set_empty_mark(not empty_marked)
+
+
+func set_empty_mark(marked: bool) -> bool:
+	if not occupable or not character_id.is_empty():
+		return false
+	empty_marked = marked
 	if empty_marked:
 		candidates = ""
 	_refresh_empty_mark()
@@ -175,15 +182,7 @@ func _build_ui() -> void:
 	_character_badge.offset_top = -16
 	_character_badge.offset_right = 16
 	_character_badge.offset_bottom = 16
-	var badge_style := StyleBoxFlat.new()
-	badge_style.bg_color = Color("#FFF7E5")
-	badge_style.border_color = Color("#5D4933")
-	badge_style.set_border_width_all(2)
-	badge_style.set_corner_radius_all(0)
-	badge_style.content_margin_left = 0
-	badge_style.content_margin_right = 0
-	badge_style.content_margin_top = 0
-	badge_style.content_margin_bottom = 0
+	var badge_style := PIXEL_UI_STYLE.flat_panel(Color("#FFF7E5"), 0.0)
 	_character_badge.add_theme_stylebox_override("panel", badge_style)
 	_cell_content.add_child(_character_badge)
 	_character_initial = Label.new()
@@ -195,8 +194,8 @@ func _build_ui() -> void:
 	_character_badge.add_child(_character_initial)
 	_candidate_grid = GridContainer.new()
 	_candidate_grid.columns = 3
-	_candidate_grid.position = Vector2(3, 3)
-	_candidate_grid.size = Vector2(36, 36)
+	_candidate_grid.position = Vector2(2, 2)
+	_candidate_grid.size = Vector2(39, 39)
 	_candidate_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_candidate_grid.z_index = 9
 	_candidate_grid.add_theme_constant_override("h_separation", 0)
@@ -262,10 +261,10 @@ func _refresh_candidate_marks() -> void:
 		return
 	while _candidate_grid.get_child_count() < _candidates.length():
 		var mark_label := Label.new()
-		mark_label.custom_minimum_size = Vector2(11, 11)
+		mark_label.custom_minimum_size = Vector2(13, 13)
 		mark_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		mark_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		mark_label.add_theme_font_size_override("font_size", 8)
+		mark_label.add_theme_font_size_override("font_size", 11)
 		mark_label.add_theme_color_override("font_color", INK)
 		mark_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_candidate_grid.add_child(mark_label)
@@ -282,14 +281,7 @@ func _refresh_empty_mark() -> void:
 
 
 func _apply_style() -> void:
-	var style := StyleBoxFlat.new()
-	style.bg_color = _room_color()
-	style.set_border_width_all(0)
-	style.set_corner_radius_all(0)
-	style.content_margin_left = 0
-	style.content_margin_right = 0
-	style.content_margin_top = 0
-	style.content_margin_bottom = 0
+	var style := PIXEL_UI_STYLE.flat_panel(_room_color(), 0.0)
 	add_theme_stylebox_override("panel", style)
 
 

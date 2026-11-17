@@ -6,7 +6,7 @@
 ;     └── Content (VBoxContainer)
 ;         ├── Portrait
 ;         ├── Details (name and role)
-;         └── Clue (PanelContainer)
+;         └── Clue (MarginContainer)
 
 [ext_resource type="Script" path="res://scenes/board/CharacterCard.gd" id="1_card"]
 
@@ -62,20 +62,24 @@ theme_override_constants/separation = 0
 
 [node name="Name" type="Label" parent="Margin/Content/Details"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 14
 horizontal_alignment = 1
 text = "Personaje"
 
 [node name="Role" type="Label" parent="Margin/Content/Details"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 9
+theme_override_font_sizes/font_size = 12
 horizontal_alignment = 1
 text = "Sospechoso"
 
-[node name="Clue" type="PanelContainer" parent="Margin/Content"]
+[node name="Clue" type="MarginContainer" parent="Margin/Content"]
 custom_minimum_size = Vector2(0, 56)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_constants/margin_left = 2
+theme_override_constants/margin_top = 2
+theme_override_constants/margin_right = 2
+theme_override_constants/margin_bottom = 2
 
 [node name="Label" type="Label" parent="Margin/Content/Clue"]
 layout_mode = 2
@@ -83,15 +87,19 @@ horizontal_alignment = 1
 vertical_alignment = 1
 text = "No hay indicios disponibles."
 
-[node name="VictimNote" type="PanelContainer" parent="Margin/Content"]
+[node name="VictimNote" type="MarginContainer" parent="Margin/Content"]
 visible = false
 custom_minimum_size = Vector2(0, 52)
 layout_mode = 2
 size_flags_horizontal = 3
+theme_override_constants/margin_left = 2
+theme_override_constants/margin_top = 2
+theme_override_constants/margin_right = 2
+theme_override_constants/margin_bottom = 2
 
 [node name="Label" type="Label" parent="Margin/Content/VictimNote"]
 layout_mode = 2
-theme_override_font_sizes/font_size = 10
+theme_override_font_sizes/font_size = 12
 horizontal_alignment = 1
 vertical_alignment = 1
 autowrap_mode = 3

@@ -47,7 +47,7 @@ AUTH_SWITCH_TO_REGISTER,¿Eres nuevo? Crea una cuenta,New here? Create an accoun
 AUTH_TITLE,Cuenta de detective,Detective account
 AUTH_USERNAME,Nombre de usuario,Username
 AUTH_USERNAME_REQUIRED,Ingresa un nombre de usuario.,Enter a username.
-BOARD_CANDIDATE_HINT,Arrastra una inicial o haz clic en una casilla libre para marcarla con X.,Drag a character to add its initial or click an empty cell to mark it with X.
+BOARD_CANDIDATE_HINT,Modo X: haz clic en casillas vacías ocupables para marcarlas o quitar la X.,X Mode: click empty occupiable cells to mark or remove X.
 BOARD_CELL_OCCUPIED,Esa casilla ya tiene otro personaje.,That cell already has another character.
 BOARD_CHARACTER_SELECTED,Personaje seleccionado: pulsa una casilla libre.,Character selected: click an empty cell.
 BOARD_CASE_CLEARED,CASO RESUELTO,CASE SOLVED
@@ -71,9 +71,19 @@ BOARD_HINT_LEVEL,Ayuda,Hint
 BOARD_INVALID_CHARACTERS,La lista de personajes tiene un formato inválido.,The character list has an invalid format.
 BOARD_JOINING_MATCH,Uniéndote a la sala versus...,Joining versus room...
 BOARD_LOADING_CASE,Cargando evidencias del caso...,Loading case evidence...
-BOARD_MARK_EMPTY,Arrastra para anotar iniciales; haz clic para marcar casillas vacías.,Drag to add candidate initials; click to mark empty cells.
+BOARD_MARK_EMPTY,Marca o quita una X en una casilla ocupable vacía.,Mark or remove an X in an empty occupiable cell.
 BOARD_MARK_X_UNAVAILABLE,Esa casilla no se puede marcar como vacía.,That cell cannot be marked as empty.
 BOARD_MY_PROGRESS,Tu progreso,Your progress
+BOARD_MODE_X,Modo X,X Mode
+BOARD_MODE_DRAFT,Modo Borrador,Draft Mode
+BOARD_MODE_DRAFT_TOOLTIP,Coloca personajes como notas tentativas,Place characters as tentative notes
+BOARD_DRAFT_STATUS,Modo borrador: coloca hipótesis tentativas.,Draft mode: place tentative hypotheses.
+BOARD_MODE_ERASE,Borrar,Erase
+BOARD_MODE_ERASE_TOOLTIP,"Haz clic en una casilla para quitar su personaje, X o nota","Click a cell to remove its character, X, or note"
+BOARD_ERASE_STATUS,Borrar activado: haz clic en una casilla para limpiarla.,Erase enabled: click a cell to clear it.
+BOARD_AUTO_X,Auto-X,Auto-X
+BOARD_AUTO_X_TOOLTIP,"Marca X automáticamente en la fila y columna al ubicar un personaje","Automatically marks X in the row and column when placing a character"
+BOARD_AUTO_X_STATUS,Auto-X activado.,Auto-X enabled.
 BOARD_NOTES,Modo notas,Notes mode
 BOARD_NOT_OCCUPIABLE,Elementos no ocupables,Non-occupiable items
 BOARD_NOT_SOLVED,Deducción incompleta,Deduction incomplete
@@ -98,6 +108,20 @@ BOARD_VERSUS_READY,Rival conectado. ¡Resuelve el caso!,Opponent connected. Solv
 BOARD_WAITING_FOR_MATCH,Esperando una partida versus...,Waiting for a versus match...
 BOARD_WAITING_FOR_OPPONENT,Esperando que se una un rival...,Waiting for an opponent to join...
 BOARD_XP_BONUS,XP obtenida,XP earned
+BOARD_TABLE_OBJECT,Mesa,Table
+BOARD_CARPET_OBJECT,Alfombra,Rug
+TUTORIAL_TITLE,Tutorial,Tutorial
+TUTORIAL_STEP,Paso,Step
+TUTORIAL_NEXT,Siguiente,Next
+TUTORIAL_FINISH,Finalizar,Finish
+TUTORIAL_SKIP,Saltar tutorial,Skip tutorial
+TUTORIAL_WELCOME,"¡Bienvenido al caso de entrenamiento! Tu objetivo es deducir en qué casilla exacta estaba cada personaje. Recuerda la regla de oro: el asesino estuvo a solas en una habitación con la víctima.","Welcome to the training case! Your goal is to deduce the exact cell where each character was. Remember the golden rule: the murderer was alone in a room with the victim."
+TUTORIAL_BOARD,"Las líneas gruesas dividen las habitaciones. Solo puedes colocar personajes en casillas vacías o elementos ocupables (como alfombras o sillas). Los muebles no ocupables (mesas, estanterías, plantas) nunca pueden ser ocupados ni llevan X.","Thick lines divide the rooms. You can only place characters on empty cells or occupiable items (such as rugs or chairs). Non-occupiable furniture (tables, bookcases, plants) can never be occupied or marked with X."
+TUTORIAL_CLUES,"Lee con atención la pista de cada sospechoso y las evidencias generales. La Víctima no tiene pista porque ocupará automáticamente la última posición libre.","Carefully read each suspect's clue and the general evidence. The Victim has no clue because she automatically occupies the last free position."
+TUTORIAL_X_MODE,"Solo puede haber UNA persona por fila y UNA por columna. Activa el botón 'Modo X' y haz clic en las casillas donde estés seguro de que no hay nadie para descartarlas.","There can be only ONE person in each row and ONE in each column. Activate 'X Mode' and click cells where you are sure no one is present to eliminate them."
+TUTORIAL_AUTO_X,"Si activas 'Auto-X', cada vez que ubiques a un personaje de forma definitiva se marcarán automáticamente con X las casillas ocupables de su misma fila y columna.","If you activate 'Auto-X', every time you place a character definitively, the occupiable cells in the same row and column will be marked with X automatically."
+TUTORIAL_DRAFT,"¿Tienes una corazonada pero no estás seguro? Activa 'Modo Borrador' para colocar personajes como notas tentativas antes de tomar una decisión final. Si quieres quitar una nota, un personaje o una X, activa 'Borrar' y haz clic en la casilla.","Have a hunch but are not sure? Activate 'Draft Mode' to place characters as tentative notes before making a final decision. To remove a note, character, or X, activate 'Erase' and click the cell."
+TUTORIAL_HINT_VALIDATE,"Si te quedas atascado puedes usar 'Pedir una pista'. Cuando todos estén en su sitio, pulsa 'Validar deducción' para resolver el caso. ¡Ahora intenta resolver este caso de práctica!","If you get stuck, you can use 'Request a hint'. When everyone is in place, press 'Submit deduction' to solve the case. Now try to solve this practice case!"
 CASES_ANY_DIFFICULTY,Cualquier dificultad,Any difficulty
 CASES_CATEGORY,Categoría,Category
 CASES_CLASSIC,Clásico,Classic
@@ -130,7 +154,6 @@ CHARACTER_SUSPECT,Sospechoso,Suspect
 CHARACTER_UNKNOWN,Personaje desconocido,Unknown character
 CHARACTER_VICTIM,Víctima,Victim
 ERROR_SESSION_EXPIRED,Tu sesión venció. Inicia sesión nuevamente.,Your session expired. Please sign in again.
-MENU_HELP_TITLE,Cómo jugar,How to play
 OFFLINE_DEMO_STATUS,Demostración sin conexión · Explora los casos localmente.,Offline demo · Explore the cases locally.
 OFFLINE_TIMED_STATUS,Contrarreloj local iniciada. El resultado no se enviará al servidor.,Offline time trial started. Your result will not be sent to the server.
 OFFLINE_VERSUS_UNAVAILABLE,El modo versus necesita conexión al servidor. Puedes seguir jugando localmente.,Versus mode needs a server connection. You can still play locally.
@@ -158,7 +181,6 @@ PROFILE_STATISTICS,Estadísticas,Statistics
 PROFILE_STREAK,Racha de victorias,Win streak
 PROFILE_TITLE,PERFIL DE DETECTIVE,DETECTIVE PROFILE
 PROFILE_TOTAL_TIME,Tiempo total de juego,Total play time
-TUTORIAL_TEXT,Arrastra un personaje a una casilla. Usa Notas para registrar candidatos y abre Indicios para consultar evidencia. Envía tu deducción para verificar al culpable.,Drag a character onto a board cell. Use Notes to record candidates; expand Clues for evidence. Submit your deduction to verify the culprit.
 UI_BACK,Volver,Back
 UI_NOT_AVAILABLE,Esta función estará disponible próximamente.,This feature will be available soon.
 UI_PROFILE,Perfil,Profile
