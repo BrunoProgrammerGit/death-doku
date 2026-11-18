@@ -48,8 +48,8 @@ var _verification_uri_complete: String = ""
 
 func _ready() -> void:
 	title = tr("AUTH_TITLE")
-	size = Vector2i(500, 720)
-	min_size = Vector2i(420, 560)
+	size = Vector2i(500, 600)
+	min_size = Vector2i(420, 480)
 	exclusive = true
 	_build_interface()
 	APIService.auth_login_succeeded.connect(_on_login_succeeded)
@@ -182,7 +182,7 @@ func _build_interface() -> void:
 	avatar_caption.add_theme_color_override("font_color", INK)
 	_avatar_box.add_child(avatar_caption)
 	var avatar_scroll := ScrollContainer.new()
-	avatar_scroll.custom_minimum_size = Vector2(0, 280)
+	avatar_scroll.custom_minimum_size = Vector2(0, 220)
 	avatar_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	avatar_scroll.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_avatar_box.add_child(avatar_scroll)

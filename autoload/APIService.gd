@@ -73,7 +73,6 @@ const ERROR_KEYS: Array[String] = ["error", "message", "detail"]
 const MAX_ERROR_LENGTH := 300
 
 ## RFC 8628 / Keycloak device authorization grant.
-const DEVICE_SCOPE := "openid profile email roles"
 const DEVICE_GRANT_TYPE := "urn:ietf:params:oauth:grant-type:device_code"
 const DEVICE_MIN_INTERVAL := 5
 const DEVICE_SLOW_DOWN_STEP := 5
@@ -544,7 +543,10 @@ func start_device_login() -> void:
 	if client_id.is_empty() or AppConfig.keycloak_base().is_empty():
 		_fail_device_login(generation, "not_configured")
 		return
-	var payload := _encode_form({"client_id": client_id, "scope": DEVICE_SCOPE})
+	# The required OIDC scopes are configured as default scopes on the Keycloak
+	# client. Sending the space-delimited names here made Keycloak reject the
+	# device request with invalid_scope.
+	var payload := _encode_form({"client_id": client_id})
 	var http := _new_device_http()
 	_device_http = http
 	var error := http.request(
