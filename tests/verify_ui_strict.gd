@@ -95,7 +95,7 @@ func _test_main_menu_background() -> void:
 	var button_sizes_match := not buttons.is_empty()
 	for button_value in buttons:
 		var button := button_value as Button
-		if button == null or button.custom_minimum_size != Vector2(320, 54):
+		if button == null or button.custom_minimum_size != Vector2(250, 50):
 			button_sizes_match = false
 			break
 	TestSupport.check(button_sizes_match, "center buttons are narrower to fit the gray background")
