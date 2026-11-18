@@ -1,6 +1,6 @@
 extends Control
 
-const GOLD := Color("#94652A")
+const GOLD := Color("#da8d30")
 const GOLD_DARK := Color("#71491E")
 const SURFACE := Color("#F8F3E8")
 const TEXT := Color("#1E1815")
@@ -8,6 +8,7 @@ const MUTED := Color("#6E6259")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 const MENU_BUTTON_SIZE := Vector2(250, 50)
 const MENU_TITLE_SPACING := 36.0
+const MENU_LOGO_OFFSET_Y := 20
 
 var status_label: Label
 var main_buttons: Array[Button] = []
@@ -72,7 +73,7 @@ func _build_menu() -> VBoxContainer:
 	doku.add_theme_font_size_override("font_size", 48)
 	doku.add_theme_color_override("font_color", TEXT)
 	logo.add_child(doku)
-	menu.add_child(logo)
+	menu.add_child(_make_vertical_offset_slot(logo, MENU_LOGO_OFFSET_Y, "MenuLogoSlot"))
 
 	var subtitle := Label.new()
 	subtitle.text = "LOGIC DEDUCTION MYSTERY"
@@ -98,6 +99,27 @@ func _build_menu() -> VBoxContainer:
 		main_buttons.append(button)
 
 	return menu
+
+func _make_vertical_offset_slot(content: Control, offset_y: float, slot_name: String) -> CenterContainer:
+	var slot := CenterContainer.new()
+	slot.name = slot_name
+	slot.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var offset_content := Control.new()
+	offset_content.custom_minimum_size.x = MENU_BUTTON_SIZE.x
+	offset_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	content.offset_top = offset_y
+	content.offset_bottom = offset_y
+	offset_content.add_child(content)
+	slot.add_child(offset_content)
+	call_deferred("_configure_vertical_offset_slot", slot, offset_content, content)
+	return slot
+
+func _configure_vertical_offset_slot(slot: CenterContainer, offset_content: Control, content: Control) -> void:
+	var content_height := content.get_combined_minimum_size().y
+	slot.custom_minimum_size.y = content_height
+	offset_content.custom_minimum_size.y = content_height
 
 func _build_action_cluster() -> VBoxContainer:
 	var actions := VBoxContainer.new()
