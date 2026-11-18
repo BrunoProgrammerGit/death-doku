@@ -45,6 +45,10 @@ var _result_dialog_shown: bool = false
 var _request_started: bool = false
 ## Set on auth_logged_out: stops timers/polling and blocks every server send.
 var _session_ended: bool = false
+var _saga_match_id: String = ""
+var _saga_poll_elapsed: float = 0.0
+var _saga_request_in_flight: bool = false
+var _pending_saga_result: Dictionary = {}
 var _case_title: Label
 var _folder_case_title: Label
 var _folder_case_metadata: Label
@@ -116,7 +120,16 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
-	if _session_ended or case_data.is_empty() or _result_open:
+	if _session_ended or case_data.is_empty():
+		return
+	if not _saga_match_id.is_empty():
+		_saga_poll_elapsed += delta
+		if _saga_poll_elapsed >= 1.5 and not _saga_request_in_flight:
+			_saga_poll_elapsed = 0.0
+			_saga_request_in_flight = true
+			APIService.load_match_saga_status(_saga_match_id)
+		return
+	if _result_open:
 		return
 	if APIService.selected_mode != "timed" or _timed_match_started:
 		_elapsed_remainder += delta
@@ -652,6 +665,7 @@ func _connect_api_signals() -> void:
 	APIService.versus_match_joined.connect(_on_versus_match_ready)
 	APIService.versus_progress_received.connect(_on_versus_progress_received)
 	APIService.versus_result_received.connect(_on_versus_result_received)
+	APIService.match_saga_status_received.connect(_on_match_saga_status_received)
 	APIService.api_error.connect(_on_api_error)
 	APIService.feature_unavailable.connect(_on_feature_unavailable)
 	APIService.auth_logged_out.connect(_on_logged_out)
@@ -669,6 +683,7 @@ func _disconnect_api_signals() -> void:
 	_disconnect_signal(APIService.versus_match_joined, _on_versus_match_ready)
 	_disconnect_signal(APIService.versus_progress_received, _on_versus_progress_received)
 	_disconnect_signal(APIService.versus_result_received, _on_versus_result_received)
+	_disconnect_signal(APIService.match_saga_status_received, _on_match_saga_status_received)
 	_disconnect_signal(APIService.api_error, _on_api_error)
 	_disconnect_signal(APIService.feature_unavailable, _on_feature_unavailable)
 	_disconnect_signal(APIService.auth_logged_out, _on_logged_out)
@@ -1882,10 +1897,16 @@ func _on_classic_attempt_finished(result: Dictionary) -> void:
 	var valid := bool(result.get("valid", false))
 	var status := SafeText.text(result.get("status"), "")
 	if valid and status.to_upper() == "FINISHED":
-		_show_result(true, {
-				"timeSeconds": elapsed_seconds,
-				"xpDelta": SafeText.integer(result.get("xpDelta"), 0)
-		})
+		var final_result := {
+			"won": true,
+			"timeSeconds": elapsed_seconds,
+			"xpDelta": SafeText.integer(result.get("xpDelta"), 0),
+			"sagaStatus": SafeText.text(result.get("sagaStatus"), "PENDING"),
+		}
+		if final_result["sagaStatus"] == "PENDING":
+			_begin_saga_wait(APIService.classic_match_id, final_result)
+		else:
+			_show_result(true, final_result)
 		classic_attempt_id = ""
 		return
 	classic_attempt_id = ""
@@ -1959,7 +1980,10 @@ func _finish_timed_match() -> void:
 func _on_timed_match_finished(result: Dictionary) -> void:
 	if _session_ended:
 		return
-	_show_result(bool(result.get("won", false)), result)
+	if SafeText.text(result.get("sagaStatus"), "PENDING") == "PENDING":
+		_begin_saga_wait(timed_match_id, result)
+	else:
+		_show_result(bool(result.get("won", false)), result)
 
 
 func _on_open_matches_loaded(matches: Array) -> void:
@@ -2037,13 +2061,72 @@ func _on_versus_result_received(result: Dictionary) -> void:
 	if _session_ended:
 		return
 	_request_started = false
-	_show_result(
-		SafeText.text(result.get("winnerId"), "") == SafeText.text(result.get("userId"), ""),
-		result
-	)
+	if SafeText.text(result.get("sagaStatus"), "PENDING") == "PENDING":
+		_begin_saga_wait(versus_match_id, result)
+	else:
+		_show_result(
+			SafeText.text(result.get("winnerId"), "") == SafeText.text(result.get("userId"), ""),
+			result
+		)
+
+
+func _begin_saga_wait(match_id: String, result: Dictionary) -> void:
+	if match_id.is_empty():
+		_status.text = tr("BOARD_SAGA_UNAVAILABLE")
+		_show_result(bool(result.get("won", false)), result)
+		return
+	_pending_saga_result = result.duplicate(true)
+	_saga_match_id = match_id
+	_saga_poll_elapsed = 1.5
+	_saga_request_in_flight = true
+	_result_open = true
+	_status.text = tr("BOARD_SAGA_PENDING")
+	APIService.load_match_saga_status(match_id)
+
+
+func _on_match_saga_status_received(saga: Dictionary) -> void:
+	_saga_request_in_flight = false
+	if SafeText.text(saga.get("matchId"), "") != _saga_match_id:
+		return
+	match SafeText.text(saga.get("status"), "").to_upper():
+		"PENDING":
+			_status.text = tr("BOARD_SAGA_PENDING")
+		"CONFIRMED":
+			var results: Variant = saga.get("results", [])
+			if results is Array:
+				for player_result: Variant in results:
+					if (
+						player_result is Dictionary
+						and SafeText.text(player_result.get("userId"), "") == APIService.current_user_id
+					):
+						_pending_saga_result["xpDelta"] = SafeText.integer(
+							player_result.get("xpDelta"),
+							SafeText.integer(_pending_saga_result.get("xpDelta"), 0)
+						)
+						_pending_saga_result["firstWinRewarded"] = bool(
+							player_result.get("firstWinRewarded", false)
+						)
+			_pending_saga_result["sagaStatus"] = "CONFIRMED"
+			_pending_saga_result["sagaUpdatedAt"] = saga.get("updatedAt")
+			_saga_match_id = ""
+			_saga_request_in_flight = false
+			_show_result(bool(_pending_saga_result.get("won", false)), _pending_saga_result)
+		"CANCELLED":
+			_pending_saga_result["sagaStatus"] = "CANCELLED"
+			_saga_match_id = ""
+			_saga_request_in_flight = false
+			_status.text = tr("BOARD_SAGA_CANCELLED")
+			_show_result(bool(_pending_saga_result.get("won", false)), _pending_saga_result)
 
 
 func _on_api_error(status_code: int, message: String) -> void:
+	if not _saga_match_id.is_empty():
+		_saga_request_in_flight = false
+		if status_code == 401:
+			_status.text = tr("ERROR_SESSION_EXPIRED")
+		else:
+			_status.text = tr("BOARD_SAGA_PENDING")
+		return
 	if _try_load_offline_demo_case(status_code, message):
 		if status_code == 401:
 			_status.text = tr("ERROR_SESSION_EXPIRED")
@@ -2095,6 +2178,9 @@ func _on_logged_out() -> void:
 	APIService.classic_match_id = ""
 	classic_attempt_id = ""
 	versus_match_id = ""
+	_saga_match_id = ""
+	_saga_request_in_flight = false
+	_pending_saga_result.clear()
 	_timed_match_started = false
 	_opponent_progress.value = 0.0
 	_opponent_progress.visible = false
@@ -2113,7 +2199,7 @@ func _show_result(won: bool, result: Dictionary) -> void:
 		won = winner_id == APIService.current_user_id
 	var dialog := AcceptDialog.new()
 	dialog.title = tr("BOARD_CASE_CLEARED") if won else tr("BOARD_NOT_SOLVED")
-	dialog.dialog_text = (
+	var outcome_text := (
 		"%s\n%s: %d\n%s: %d"
 		% [
 			tr("BOARD_RESULT_WIN") if won else tr("BOARD_RESULT_LOSS"),
@@ -2123,6 +2209,11 @@ func _show_result(won: bool, result: Dictionary) -> void:
 			SafeText.integer(result.get("xpDelta"), SafeText.integer(result.get("bonus"), 0))
 		]
 	)
+	if SafeText.text(result.get("sagaStatus"), "") == "CONFIRMED":
+		outcome_text += "\n" + tr("BOARD_SAGA_CONFIRMED")
+	elif SafeText.text(result.get("sagaStatus"), "") == "CANCELLED":
+		outcome_text += "\n" + tr("BOARD_SAGA_CANCELLED")
+	dialog.dialog_text = outcome_text
 	add_child(dialog)
 	dialog.confirmed.connect(func(): dialog.queue_free())
 	dialog.popup_centered()

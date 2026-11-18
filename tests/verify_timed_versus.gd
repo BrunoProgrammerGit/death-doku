@@ -31,6 +31,11 @@ func _run() -> void:
 	_api.finish_timed_match("timed-match-stub", solution)
 	await TestSupport.wait(self, 0.1)
 	TestSupport.check(timed_result.size() == 1 and bool(timed_result[0].get("won", false)), "timed sends solution and emits result")
+	var saga_status: Array[Dictionary] = []
+	_api.match_saga_status_received.connect(func(data: Dictionary): saga_status.append(data), CONNECT_ONE_SHOT)
+	_api.load_match_saga_status("timed-match-stub")
+	await TestSupport.wait(self, 0.1)
+	TestSupport.check(saga_status.size() == 1 and saga_status[0].get("status") == "PENDING", "match saga polling reports pending state")
 
 	var open_matches: Array = []
 	var versus_created: Array[Dictionary] = []
@@ -86,6 +91,7 @@ func _run() -> void:
 	var has_timed_start := false
 	var has_timed_finish := false
 	var has_versus_progress_put := false
+	var has_saga_status_get := false
 	for request: Variant in requests:
 		if request is Dictionary:
 			var path := str(request.get("path"))
@@ -93,9 +99,11 @@ func _run() -> void:
 			has_timed_start = has_timed_start or (path == "/partidas/matches/timed" and method == "POST")
 			has_timed_finish = has_timed_finish or (path == "/partidas/matches/timed/timed-match-stub/finish" and method == "POST")
 			has_versus_progress_put = has_versus_progress_put or (path == "/partidas/matches/versus/versus-match-stub/progress" and method == "PUT")
+			has_saga_status_get = has_saga_status_get or (path == "/partidas/matches/timed-match-stub/saga" and method == "GET")
 	TestSupport.check(has_timed_start, "timed calls the backend route")
 	TestSupport.check(has_timed_finish, "timed finish calls backend route")
 	TestSupport.check(has_versus_progress_put, "versus progress uses PUT")
+	TestSupport.check(has_saga_status_get, "match saga status uses the participant route")
 
 	var exit_code := TestSupport.finish("verify_timed_versus")
 	quit(exit_code)

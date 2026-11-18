@@ -155,6 +155,7 @@ try {
 	$scripts = @(
 		@{ Path = 'res://tests/audit_classdb.gd'; Name = 'audit_classdb' },
 		@{ Path = 'res://tests/verify_logout.gd'; Name = 'verify_logout' },
+		@{ Path = 'res://tests/verify_refresh.gd'; Name = 'verify_refresh' },
 		@{ Path = 'res://tests/verify_ui_strict.gd'; Name = 'verify_ui_strict' },
 		@{ Path = 'res://tests/verify_case_library.gd'; Name = 'verify_case_library' },
 		@{ Path = 'res://tests/verify_board.gd'; Name = 'verify_board' },

@@ -108,7 +108,9 @@ DEFAULT_STATE: dict[str, Any] = {
     "versus_join_response": {"matchId": "versus-match-stub", "caseId": "seed-home-1", "status": "IN_PROGRESS"},
     "versus_progress_response": {"me": 0.5, "rival": 0.25},
     "versus_submit_response": {"winnerId": "stub-user", "matchId": "versus-match-stub", "xpDelta": 20},
+    "match_saga_response": {"matchId": "timed-match-stub", "status": "PENDING", "correlationId": "stub-correlation", "results": []},
     "match_http_status": 200,
+    "match_http_status_sequence": [],
 }
 
 STATE: dict[str, Any] = json.loads(json.dumps(DEFAULT_STATE))
@@ -214,6 +216,13 @@ class StubHandler(BaseHTTPRequestHandler):
                 payload = {"message": "Respuesta de prueba controlada"}
         self._send(status, payload)
 
+    def _take_match_status(self) -> int:
+        with STATE_LOCK:
+            statuses = STATE.get("match_http_status_sequence", [])
+            if statuses:
+                return int(statuses.pop(0))
+            return int(STATE.get("match_http_status", 200))
+
     def _default_case_detail(self, case_id: str) -> dict[str, Any]:
         rows, columns = 6, 8
         return {
@@ -273,12 +282,19 @@ class StubHandler(BaseHTTPRequestHandler):
         if path == "/partidas/matches/versus/open":
             self._record()
             state = _state_snapshot()
-            self._send(int(state.get("match_http_status", 200)), state["versus_open_response"])
+            self._send(self._take_match_status(), state["versus_open_response"])
             return
         if path.startswith("/partidas/matches/versus/") and path.endswith("/progress"):
             self._record()
             state = _state_snapshot()
-            self._send(int(state.get("match_http_status", 200)), state["versus_progress_response"])
+            self._send(self._take_match_status(), state["versus_progress_response"])
+            return
+        if path.startswith("/partidas/matches/") and path.endswith("/saga"):
+            self._record()
+            state = _state_snapshot()
+            response = dict(state["match_saga_response"])
+            response["matchId"] = path.removeprefix("/partidas/matches/").removesuffix("/saga")
+            self._send(self._take_match_status(), response)
             return
         if path == "/verify":
             self._send(200, {"ok": True})
@@ -303,7 +319,8 @@ class StubHandler(BaseHTTPRequestHandler):
                     "classic_attempt_response",
                     "timed_create_response", "timed_finish_response", "versus_create_response",
                     "versus_open_response", "versus_join_response", "versus_progress_response",
-                    "versus_submit_response", "match_http_status",
+                    "versus_submit_response", "match_http_status", "match_http_status_sequence",
+                    "match_saga_response",
                 ):
                     if key in _record_control:
                         STATE[key] = _record_control[key]
@@ -375,22 +392,22 @@ class StubHandler(BaseHTTPRequestHandler):
             self._record(self._read_json())
             key, _ = match_routes[path]
             state = _state_snapshot()
-            self._send(int(state.get("match_http_status", 200)), state.get(key))
+            self._send(self._take_match_status(), state.get(key))
             return
         if path.startswith("/partidas/matches/timed/") and path.endswith("/finish"):
             self._record(self._read_json())
             state = _state_snapshot()
-            self._send(int(state.get("match_http_status", 200)), state["timed_finish_response"])
+            self._send(self._take_match_status(), state["timed_finish_response"])
             return
         if path.startswith("/partidas/matches/versus/") and path.endswith("/join"):
             self._record()
             state = _state_snapshot()
-            self._send(int(state.get("match_http_status", 200)), state["versus_join_response"])
+            self._send(self._take_match_status(), state["versus_join_response"])
             return
         if path.startswith("/partidas/matches/versus/") and path.endswith("/submit"):
             self._record(self._read_json())
             state = _state_snapshot()
-            self._send(int(state.get("match_http_status", 200)), state["versus_submit_response"])
+            self._send(self._take_match_status(), state["versus_submit_response"])
             return
         self._record()
         self._send(404, {"error": "not_found"})
@@ -401,7 +418,7 @@ class StubHandler(BaseHTTPRequestHandler):
             body = self._read_json()
             self._record(body)
             state = _state_snapshot()
-            self._send(int(state.get("match_http_status", 200)), {"ok": True})
+            self._send(self._take_match_status(), {"ok": True})
             return
         if path != "/usuarios/users/me":
             self._record()

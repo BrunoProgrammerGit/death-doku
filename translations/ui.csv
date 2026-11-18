@@ -96,6 +96,10 @@ BOARD_RESULT_LOSS,No se resolvió el caso.,The case was not solved.
 BOARD_RESULT_WIN,Caso resuelto correctamente.,Case solved successfully.
 BOARD_RIVAL_PROGRESS,Rival,Opponent
 BOARD_SELECT_CASE,Selecciona un caso para comenzar.,Select a case to begin.
+BOARD_SAGA_PENDING,Partida finalizada; guardando estadísticas y logros...,Match finished; saving stats and achievements...
+BOARD_SAGA_CONFIRMED,Perfil actualizado con el resultado.,Profile updated with the result.
+BOARD_SAGA_CANCELLED,La actualización del perfil se anuló. El equipo revisará el resultado.,Profile update was cancelled. The team will review the result.
+BOARD_SAGA_UNAVAILABLE,No se pudo consultar la actualización del resultado.,Could not check the result update.
 BOARD_TIME,Tiempo,Time
 BOARD_TIMED_STARTED,¡Comenzó la contrarreloj. Suerte!,Time trial started. Good luck!
 BOARD_TITLE,TABLERO DEL CASO,CASE BOARD
