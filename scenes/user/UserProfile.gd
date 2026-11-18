@@ -1,8 +1,8 @@
 extends Control
 
 const GOLD := Color("#94652A")
-const MUTED := Color("#625E58")
-const INK := Color("#222222")
+const MUTED := Color("#6E6259")
+const INK := Color("#1E1815")
 const DEFAULT_AVATAR: Texture2D = preload("res://assets/characters/default_character.svg")
 const SafeText := preload("res://core/SafeText.gd")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
@@ -394,10 +394,7 @@ func _button(text: String) -> Button:
 	button.text = text
 	button.custom_minimum_size = Vector2(120, 36)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	button.add_theme_color_override("font_color", INK)
-	button.add_theme_color_override("font_hover_color", GOLD)
-	button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
-	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
-	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#E8D0A2")))
+	button.add_theme_font_size_override("font_size", 13)
+	PIXEL_UI_STYLE.style_button(button)
 	UIManager.bind_hover(button)
 	return button

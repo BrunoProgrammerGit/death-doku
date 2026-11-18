@@ -27,6 +27,7 @@ func _run() -> void:
 	await _test_stale_error_is_ignored()
 	await _test_selection_detail_and_board()
 	await _test_local_demo_case_404()
+	await _test_tutorial_button_opens_local_demo()
 	await _test_hint_request_does_not_invalidate_other_requests()
 	await _test_logout_discards_pending_list()
 	_api.call("clear_session")
@@ -76,6 +77,25 @@ func _case_requests() -> Array:
 	return result
 
 
+func _contains_button_text(node: Node, expected_text: String) -> bool:
+	if node is Button and (node as Button).text == expected_text:
+		return true
+	for child: Node in node.get_children():
+		if _contains_button_text(child, expected_text):
+			return true
+	return false
+
+
+func _find_button(node: Node, expected_text: String) -> Button:
+	if node is Button and (node as Button).text == expected_text:
+		return node as Button
+	for child: Node in node.get_children():
+		var found := _find_button(child, expected_text)
+		if found != null:
+			return found
+	return null
+
+
 func _wait_case_request_count(expected: int, timeout_frames: int = 120) -> bool:
 	for _frame in timeout_frames:
 		if (await _case_requests()).size() >= expected:
@@ -107,9 +127,8 @@ func _test_empty_library() -> void:
 	var library := await _spawn_library()
 	TestSupport.check(await _wait_library(library), "empty list request completes")
 	TestSupport.check(
-		(library.get("_case_list") as GridContainer).get_child_count() == 1
-		and _case_row_title(library, 0) == "Misterio en la biblioteca",
-		"empty server response still displays the local demo case"
+		(library.get("_case_list") as GridContainer).get_child_count() == 0,
+		"empty server response does not create a local demo card"
 	)
 	var library_theme := library.theme as Theme
 	var case_list := library.get("_case_list") as GridContainer
@@ -121,9 +140,13 @@ func _test_empty_library() -> void:
 			and library_theme.default_font != null
 			and library_theme.default_font.resource_path == "res://assets/fonts/PixelifySans.ttf"
 			and library.get_node_or_null("PixelUiBackground") is TextureRect
-			and demo_row != null
-			and demo_row.get_theme_stylebox("panel") is StyleBoxTexture,
-		"case library cards use the shared pixel-paper theme"
+			and case_list.get_child_count() == 0
+			and demo_row == null,
+		"empty case library does not list the local tutorial case"
+	)
+	TestSupport.check(
+		_contains_button_text(library, library.tr("UI_TUTORIAL")),
+		"tutorial button remains available when the case list is empty"
 	)
 	var case_scroll := library.get("_case_scroll") as ScrollContainer
 	case_scroll.size = Vector2(680, 400)
@@ -139,8 +162,8 @@ func _test_empty_library() -> void:
 		"case cards reflow from one to three columns with available width"
 	)
 	TestSupport.check(
-		(library.get("_status") as Label).text == "1 %s" % library.tr("CASES_COUNT"),
-		"empty server response reports the local demo"
+		(library.get("_status") as Label).text == library.tr("CASES_EMPTY"),
+		"empty server response reports an empty case list"
 	)
 	var requests := await _case_requests()
 	TestSupport.check(requests.size() == 1 and requests[0].get("path") == "/casos/cases", "empty library uses GET /casos/cases")
@@ -153,10 +176,16 @@ func _test_four_and_variable_counts() -> void:
 	var library := await _spawn_library()
 	TestSupport.check(await _wait_library(library), "four-case list request completes")
 	var list := library.get("_case_list") as GridContainer
-	TestSupport.check(list.get_child_count() == 5, "library renders four server cases and one local demo")
+	TestSupport.check(list.get_child_count() == 4, "library renders server cases without adding the local tutorial")
 	TestSupport.check(_case_row_title(library, 0) == "Muerte en la cocina", "first server title appears in the card")
 	TestSupport.check(_case_row_title(library, 3) == "Misterio en el museo", "fourth server title appears in the card")
-	TestSupport.check(_case_row_title(library, 4) == "Misterio en la biblioteca", "local demo case appears beside server cases")
+	var demo_title := str(OfflineDemoCase.load_summary().get("title", ""))
+	var demo_listed := false
+	for index in list.get_child_count():
+		if _case_row_title(library, index) == demo_title:
+			demo_listed = true
+			break
+	TestSupport.check(not demo_listed, "local tutorial case is absent from server cards")
 	TestSupport.assert_no_forbidden_text(library, "four-case library has no null or placeholder text")
 	await _drop(library)
 
@@ -167,7 +196,7 @@ func _test_four_and_variable_counts() -> void:
 	await TestSupport.control(self, {"case_list_data": summaries})
 	library = await _spawn_library()
 	TestSupport.check(await _wait_library(library), "variable-size list request completes")
-	TestSupport.check((library.get("_case_list") as GridContainer).get_child_count() == 7, "library renders more than four server cases and the local demo")
+	TestSupport.check((library.get("_case_list") as GridContainer).get_child_count() == 6, "library renders all additional server cases without a local tutorial row")
 	TestSupport.check(_case_row_title(library, 5) == "Caso adicional 6", "last additional case remains selectable")
 	await _drop(library)
 
@@ -212,13 +241,13 @@ func _test_connection_error() -> void:
 	var library := await _spawn_library()
 	TestSupport.check(await _wait_library(library), "connection failure completes")
 	TestSupport.check(
-		(library.get("_status") as Label).text == library.tr("OFFLINE_DEMO_STATUS"),
-		"connection failure switches the library to its offline demo"
+		(library.get("_status") as Label).text == library.tr("CASES_ERROR_CONNECTION"),
+		"connection failure is reported without injecting the local tutorial into the list"
 	)
 	TestSupport.check(
-		(library.get("_case_list") as GridContainer).get_child_count() == 1
-		and _case_row_title(library, 0) == "Misterio en la biblioteca",
-		"connection failure displays the local demo case"
+		(library.get("_case_list") as GridContainer).get_child_count() == 0
+		and _contains_button_text(library, library.tr("UI_TUTORIAL")),
+		"connection failure leaves the tutorial button available and the case list empty"
 	)
 	var requests := await _case_requests()
 	TestSupport.check(requests.size() == 1, "offline fallback keeps the backend library request")
@@ -261,7 +290,7 @@ func _test_stale_error_is_ignored() -> void:
 	await _wait_library(library)
 	await TestSupport.wait(self, 0.7)
 	TestSupport.check(errors["count"] == 0, "obsolete HTTP error does not emit api_error")
-	TestSupport.check((library.get("_status") as Label).text == "2 %s" % library.tr("CASES_COUNT"), "obsolete error cannot overwrite the current success state")
+	TestSupport.check((library.get("_status") as Label).text == "1 %s" % library.tr("CASES_COUNT"), "obsolete error cannot overwrite the current success state")
 	if _api.api_error.is_connected(error_callback):
 		_api.api_error.disconnect(error_callback)
 	await _drop(library)
@@ -343,6 +372,51 @@ func _test_local_demo_case_404() -> void:
 	await _drop(board)
 	_api.set("selected_mode", previous_mode)
 	_api.set("selected_case", previous_case)
+
+
+func _test_tutorial_button_opens_local_demo() -> void:
+	await TestSupport.reset(self)
+	var library := await _spawn_library()
+	TestSupport.check(await _wait_library(library), "library loads before opening the tutorial")
+	var tutorial_button := _find_button(library, library.tr("UI_TUTORIAL"))
+	TestSupport.check(tutorial_button != null, "case library exposes a dedicated Tutorial button")
+	if tutorial_button != null:
+		tutorial_button.pressed.emit()
+	var board: Node
+	for _frame in 240:
+		if current_scene != null and current_scene.scene_file_path == "res://scenes/board/GameBoard.tscn":
+			board = current_scene
+		if board != null and board.get("_rendered_case_id") == OfflineDemoCase.CASE_ID:
+			break
+		await process_frame
+	var tutorial: CanvasLayer
+	if board != null:
+		for _frame in 240:
+			tutorial = board.get_node_or_null("TutorialOverlay") as CanvasLayer
+			if tutorial != null:
+				break
+			await process_frame
+	TestSupport.check(
+		board != null
+		and board.get("_rendered_case_id") == OfflineDemoCase.CASE_ID
+		and (board.get("_grid") as GridContainer).get_child_count() == 25
+		and bool(_api.get("selected_case").get("offlineDemo", false))
+		and _api.get("selected_mode") == "practice",
+		"Tutorial button opens the full local practice case directly"
+	)
+	TestSupport.check(
+		tutorial != null
+		and (tutorial.get("_step_label") as Label).text == board.tr("TUTORIAL_STEP") + " 1/7",
+		"opening the tutorial button starts the guided steps on the board"
+	)
+	var detail_requested := false
+	for request: Dictionary in await _case_requests():
+		if request.get("path") == "/casos/cases/%s" % OfflineDemoCase.CASE_ID:
+			detail_requested = true
+	TestSupport.check(not detail_requested, "tutorial opens the bundled case without requiring a network detail request")
+	if board != null:
+		await _drop(board)
+	await _drop(library)
 
 
 func _test_hint_request_does_not_invalidate_other_requests() -> void:

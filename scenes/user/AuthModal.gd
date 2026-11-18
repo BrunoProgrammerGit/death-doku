@@ -7,9 +7,8 @@ extends Window
 ## Only the user_code and the verification URIs are displayed; the device_code
 ## and the tokens stay inside APIService, in memory.
 
-const GOLD := Color("#94652A")
-const MUTED := Color("#625E58")
-const INK := Color("#222222")
+const MUTED := Color("#6E6259")
+const INK := Color("#1E1815")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 const SafeText := preload("res://core/SafeText.gd")
 const AVATAR_ROOT := "res://Imagenes/Personajes"
@@ -134,7 +133,7 @@ func _build_interface() -> void:
 	_user_code_label = Label.new()
 	_user_code_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_user_code_label.add_theme_font_size_override("font_size", 44)
-	_user_code_label.add_theme_color_override("font_color", GOLD)
+	_user_code_label.add_theme_color_override("font_color", INK)
 	_waiting_detail.add_child(_user_code_label)
 	var url_caption := Label.new()
 	url_caption.text = tr("AUTH_DEVICE_URL_LABEL")
@@ -245,11 +244,8 @@ func _button(button_text: String) -> Button:
 	var button_width := minf(300.0, maxf(110.0, text_width + 28.0))
 	button.custom_minimum_size = Vector2(button_width, 34)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	button.add_theme_color_override("font_color", INK)
-	button.add_theme_color_override("font_hover_color", GOLD)
-	button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
-	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
-	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#E8D0A2")))
+	button.add_theme_font_size_override("font_size", 13)
+	PIXEL_UI_STYLE.style_button(button)
 	UIManager.bind_hover(button)
 	return button
 
@@ -493,6 +489,12 @@ func _build_avatar_grid() -> void:
 		avatar_button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		avatar_button.toggle_mode = true
 		avatar_button.button_group = _avatar_button_group
+		avatar_button.add_theme_color_override("font_color", INK)
+		avatar_button.add_theme_color_override("font_hover_color", INK)
+		avatar_button.add_theme_color_override("font_pressed_color", INK)
+		avatar_button.add_theme_color_override("font_hover_pressed_color", INK)
+		avatar_button.add_theme_color_override("font_focus_color", INK)
+		avatar_button.add_theme_color_override("font_disabled_color", MUTED)
 		avatar_button.add_theme_stylebox_override("normal", _avatar_button_style())
 		avatar_button.add_theme_stylebox_override("hover", _avatar_button_style(true))
 		avatar_button.add_theme_stylebox_override("pressed", _avatar_button_style(true, true))

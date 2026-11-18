@@ -1,17 +1,10 @@
 class_name DeathDokuGameBoard extends Control
 
 const GOLD := Color("#A77D36")
-const MUTED := Color("#625E58")
+const MUTED := Color("#6E6259")
 const ACCENT_RED := Color("#C94D48")
-const INK := Color("#222222")
-const PAPER := Color("#F3EFE6")
+const INK := Color("#1E1815")
 const PAPER_BORDER := Color("#C8BFA8")
-const CATEGORY_BACKGROUNDS := {
-	"HOGAR": "res://assets/backgrounds/bg_hogar.png",
-	"OFICINAS": "res://assets/backgrounds/bg_oficinas.png",
-	"TRABAJO": "res://assets/backgrounds/bg_trabajo.png",
-	"TURISTICO": "res://assets/backgrounds/bg_turistico.png"
-}
 const CHARACTER_CARD_SCENE: PackedScene = preload("res://scenes/board/CharacterCard.tscn")
 const VISUAL_CATALOG := preload("res://data/case_visual_catalog.gd")
 const OfflineDemoCase := preload("res://data/OfflineDemoCase.gd")
@@ -19,7 +12,7 @@ const SafeText := preload("res://core/SafeText.gd")
 const BoardPositionState = preload("res://scenes/board/BoardPositionState.gd")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 const PIXEL_ICON_SCRIPT = preload("res://scenes/board/PixelArtIcon.gd")
-const FORENSIC_BACKGROUND: Texture2D = preload("res://Imagenes/Fondo.png")
+const TUTORIAL_OVERLAY_SCRIPT = preload("res://scenes/board/TutorialOverlay.gd")
 
 var case_data: Dictionary = {}
 var cells: Array[DeathDokuBoardCell] = []
@@ -29,6 +22,9 @@ var positions: Array[Dictionary]:
 var selected_cell: DeathDokuBoardCell
 var selected_character: Dictionary = {}
 var mark_mode: bool = false
+var draft_mode: bool = false
+var erase_mode: bool = false
+var auto_x_mode: bool = false
 var elapsed_seconds: int = 0
 var time_limit_seconds: int = 600
 var timed_match_id: String = ""
@@ -50,12 +46,15 @@ var _request_started: bool = false
 ## Set on auth_logged_out: stops timers/polling and blocks every server send.
 var _session_ended: bool = false
 var _case_title: Label
+var _folder_case_title: Label
+var _folder_case_metadata: Label
+var _object_legend: PanelContainer
 var _status: Label
 var _timer_label: Label
 var _characters: GridContainer
 var _clues: VBoxContainer
-var _occupiable_legend: HBoxContainer
-var _non_occupiable_legend: HBoxContainer
+var _occupiable_legend: HFlowContainer
+var _non_occupiable_legend: HFlowContainer
 var _grid: GridContainer
 var _board_layout: GridContainer
 var _board_panel: PanelContainer
@@ -68,11 +67,17 @@ var _folder_transition_cover: PanelContainer
 var _folder_transition_title: Label
 var _folder_transition_cover_title: Label
 var _folder_transition_status: Label
-var _mark_toggle: CheckButton
+var _mark_toggle: Button
+var _draft_toggle: Button
+var _erase_toggle: Button
+var _auto_x_toggle: Button
+var _action_row: HBoxContainer
+var _tutorial_overlay: CanvasLayer
+var _tutorial_result_dialog: Window
+var _tutorial_pending: bool = false
+var _tutorial_completed: bool = false
 var _opponent_progress: ProgressBar
 var _progress_label: Label
-var _background_image: TextureRect
-var _background_tint: ColorRect
 var _board_scroll: ScrollContainer
 var _map_overlay_layer: Control
 var _case_grid_revision: int = 0
@@ -93,11 +98,16 @@ func _ready() -> void:
 	_case_title.text = SafeText.text(case_data.get("title"), tr("BOARD_TITLE"))
 	if _case_title.text == tr("BOARD_TITLE"):
 		_case_title.text = SafeText.text(case_data.get("name"), tr("BOARD_TITLE"))
+	_update_folder_case_details(case_data)
 	time_limit_seconds = SafeText.integer(
 		case_data.get("timeLimitSeconds"), SafeText.integer(case_data.get("time_limit_seconds"), 600)
 	)
 	_status.text = tr("BOARD_LOADING_CASE")
 	_show_case_folder_cover()
+	if bool(case_data.get("localTutorial", false)):
+		case_data["offlineDemo"] = true
+		_on_case_loaded(case_data)
+		return
 	APIService.load_case(SafeText.text(case_data.get("id"), ""))
 
 
@@ -135,25 +145,10 @@ func _build_interface() -> void:
 	add_theme_color_override("font_pressed_color", INK)
 	add_theme_color_override("font_disabled_color", MUTED)
 	var background := ColorRect.new()
-	background.color = PAPER
+	background.color = Color("#DCD6C8")
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(background)
-	_background_image = TextureRect.new()
-	_background_image.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_background_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_background_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_background_image.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	_background_image.modulate.a = 1.0
-	_background_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_background_image.visible = true
-	add_child(_background_image)
-	_background_tint = ColorRect.new()
-	_background_tint.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_background_tint.color = Color(PAPER, 0.25)
-	_background_tint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_background_tint.visible = true
-	add_child(_background_tint)
 
 	var folder_frame := PanelContainer.new()
 	folder_frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -162,7 +157,7 @@ func _build_interface() -> void:
 	folder_frame.offset_right = -12
 	folder_frame.offset_bottom = -12
 	folder_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var folder_style := PIXEL_UI_STYLE.paper_panel(0.0)
+	var folder_style := _folder_style(Color.TRANSPARENT, 0.0)
 	folder_style.draw_center = false
 	folder_frame.add_theme_stylebox_override("panel", folder_style)
 	folder_frame.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -201,6 +196,9 @@ func _build_interface() -> void:
 	_timer_label.add_theme_color_override("font_color", INK)
 	_timer_label.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.paper_panel(4.0))
 	header.add_child(_timer_label)
+	var tutorial_button := _button(tr("UI_TUTORIAL"))
+	tutorial_button.pressed.connect(_show_tutorial)
+	header.add_child(tutorial_button)
 	var back_button := _button(tr("UI_BACK"))
 	back_button.pressed.connect(_leave_board)
 	header.add_child(back_button)
@@ -220,21 +218,40 @@ func _build_interface() -> void:
 	_board_scroll.add_child(_board_layout)
 
 	_board_panel = _panel()
+	_board_panel.custom_minimum_size = Vector2(560, 500)
 	_board_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_board_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var board_panel_style := PIXEL_UI_STYLE.wood_frame(10.0)
+	var board_panel_style := _folder_style(Color("#F5EFE2"), 12.0)
 	_board_panel.add_theme_stylebox_override("panel", board_panel_style)
 	_board_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_board_layout.add_child(_board_panel)
 	var board_margin := MarginContainer.new()
 	board_margin.add_theme_constant_override("margin_left", 12)
 	board_margin.add_theme_constant_override("margin_right", 12)
-	board_margin.add_theme_constant_override("margin_top", 12)
-	board_margin.add_theme_constant_override("margin_bottom", 12)
+	board_margin.add_theme_constant_override("margin_top", 8)
+	board_margin.add_theme_constant_override("margin_bottom", 8)
 	_board_panel.add_child(board_margin)
 	var board_content := VBoxContainer.new()
-	board_content.add_theme_constant_override("separation", 8)
+	board_content.add_theme_constant_override("separation", 4)
 	board_margin.add_child(board_content)
+	var board_header := HBoxContainer.new()
+	board_header.add_theme_constant_override("separation", 8)
+	board_content.add_child(board_header)
+	var header_spacer := Control.new()
+	header_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_header.add_child(header_spacer)
+	var notes_row := HBoxContainer.new()
+	notes_row.add_theme_constant_override("separation", 4)
+	notes_row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	notes_row.add_child(_tool_button("x", "Marcar / quitar X de descarte", true, _on_mark_mode_toggled))
+	notes_row.add_child(_tool_button("eraser", "Borrar personaje o X de una celda", true, _on_erase_mode_toggled))
+	notes_row.add_child(_tool_button("draft", "Modo Borrador (notas tentativas)", true, _on_draft_mode_toggled))
+	notes_row.add_child(_tool_button("x_plus", tr("BOARD_AUTO_X_TOOLTIP"), true, _on_auto_x_toggled))
+	_mark_toggle = notes_row.get_child(0) as Button
+	_erase_toggle = notes_row.get_child(1) as Button
+	_draft_toggle = notes_row.get_child(2) as Button
+	_auto_x_toggle = notes_row.get_child(3) as Button
+	board_header.add_child(notes_row)
 	var board_center := CenterContainer.new()
 	board_center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	board_center.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -259,24 +276,41 @@ func _build_interface() -> void:
 	_map_overlay_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_map_overlay_layer.z_index = 20
 	_board_aspect.add_child(_map_overlay_layer)
-	board_content.add_child(_build_object_legend())
+	_object_legend = _build_object_legend()
+	_object_legend.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	board_content.add_child(_object_legend)
 
 	_side_panel = _panel()
-	_side_panel.custom_minimum_size = Vector2(440, 320)
+	_side_panel.custom_minimum_size = Vector2(440, 580)
 	_side_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_side_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	var side_panel_style := PIXEL_UI_STYLE.paper_panel(10.0)
+	var side_panel_style := _folder_style(Color("#EFE5CE"), 12.0)
 	_side_panel.add_theme_stylebox_override("panel", side_panel_style)
 	_side_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_side_panel.add_theme_color_override("font_color", INK)
 	_board_layout.add_child(_side_panel)
 	_board_layout.move_child(_side_panel, 0)
 	var side := VBoxContainer.new()
-	side.add_theme_constant_override("separation", 8)
+	side.add_theme_constant_override("separation", 4)
 	_side_panel.add_child(side)
+	var case_header := HBoxContainer.new()
+	case_header.add_theme_constant_override("separation", 8)
+	side.add_child(case_header)
+	_folder_case_title = Label.new()
+	_folder_case_title.text = tr("BOARD_TITLE")
+	_folder_case_title.add_theme_font_size_override("font_size", 16)
+	_folder_case_title.add_theme_color_override("font_color", INK)
+	_folder_case_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_folder_case_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	case_header.add_child(_folder_case_title)
+	_folder_case_metadata = Label.new()
+	_folder_case_metadata.add_theme_font_size_override("font_size", 12)
+	_folder_case_metadata.add_theme_color_override("font_color", MUTED)
+	_folder_case_metadata.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	case_header.add_child(_folder_case_metadata)
 	side.add_child(_section_header(tr("BOARD_CLUES"), "clue"))
 	var clues_scroll := ScrollContainer.new()
-	clues_scroll.custom_minimum_size.y = 72
+	clues_scroll.custom_minimum_size.y = 64
 	side.add_child(clues_scroll)
 	_clues = VBoxContainer.new()
 	_clues.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -290,7 +324,7 @@ func _build_interface() -> void:
 	drag_instruction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	side.add_child(drag_instruction)
 	var character_scroll := ScrollContainer.new()
-	character_scroll.custom_minimum_size.y = 404
+	character_scroll.custom_minimum_size.y = 300
 	character_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	side.add_child(character_scroll)
 	_characters = GridContainer.new()
@@ -300,26 +334,16 @@ func _build_interface() -> void:
 	_characters.add_theme_constant_override("v_separation", 8)
 	character_scroll.add_child(_characters)
 
-	var notes_row := HBoxContainer.new()
-	notes_row.add_theme_constant_override("separation", 8)
-	side.add_child(notes_row)
-	_mark_toggle = CheckButton.new()
-	_mark_toggle.text = "X"
-	_mark_toggle.tooltip_text = tr("BOARD_MARK_EMPTY")
-	_style_button(_mark_toggle)
-	_mark_toggle.toggled.connect(_on_mark_mode_toggled)
-	notes_row.add_child(_mark_toggle)
-
-	var action_row := HBoxContainer.new()
-	action_row.alignment = BoxContainer.ALIGNMENT_END
-	action_row.add_theme_constant_override("separation", 8)
-	side.add_child(action_row)
+	_action_row = HBoxContainer.new()
+	_action_row.alignment = BoxContainer.ALIGNMENT_END
+	_action_row.add_theme_constant_override("separation", 8)
+	side.add_child(_action_row)
 	var hint_button := _button(tr("BOARD_GET_HINT"))
 	hint_button.pressed.connect(_request_hint)
-	action_row.add_child(hint_button)
-	var validate_button := _button(tr("BOARD_VALIDATE"))
+	_action_row.add_child(hint_button)
+	var validate_button := _button(tr("BOARD_VALIDATE"), true)
 	validate_button.pressed.connect(_validate_solution)
-	action_row.add_child(validate_button)
+	_action_row.add_child(validate_button)
 
 	var footer := HBoxContainer.new()
 	layout.add_child(footer)
@@ -344,7 +368,7 @@ func _build_interface() -> void:
 
 func _build_object_legend() -> PanelContainer:
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size.y = 92
+	panel.custom_minimum_size.y = 112
 	var panel_style := PIXEL_UI_STYLE.paper_panel(8.0)
 	panel.add_theme_stylebox_override("panel", panel_style)
 	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -357,8 +381,8 @@ func _build_object_legend() -> PanelContainer:
 	var blocked_row := _build_object_legend_row(tr("BOARD_NOT_OCCUPIABLE"))
 	content.add_child(occupiable_row)
 	content.add_child(blocked_row)
-	_occupiable_legend = occupiable_row.get_node("Scroll/Items") as HBoxContainer
-	_non_occupiable_legend = blocked_row.get_node("Scroll/Items") as HBoxContainer
+	_occupiable_legend = occupiable_row.get_node("Scroll/Items") as HFlowContainer
+	_non_occupiable_legend = blocked_row.get_node("Scroll/Items") as HFlowContainer
 	return panel
 
 
@@ -374,12 +398,14 @@ func _build_object_legend_row(title: String) -> HBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.name = "Scroll"
 	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	row.add_child(scroll)
-	var items := HBoxContainer.new()
+	var items := HFlowContainer.new()
 	items.name = "Items"
-	items.add_theme_constant_override("separation", 6)
+	items.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	items.add_theme_constant_override("h_separation", 6)
+	items.add_theme_constant_override("v_separation", 4)
 	scroll.add_child(items)
 	return row
 
@@ -544,6 +570,74 @@ func _finish_case_folder_transition() -> void:
 	_folder_transition_title = null
 	_folder_transition_cover_title = null
 	_folder_transition_status = null
+	call_deferred("_start_tutorial_if_pending")
+
+
+func _start_tutorial_if_pending() -> void:
+	if not _tutorial_pending or not is_inside_tree():
+		return
+	_tutorial_pending = false
+	_show_tutorial()
+
+
+func _show_tutorial() -> void:
+	if cells.is_empty() or case_data.is_empty():
+		_status.text = tr("BOARD_LOADING_CASE")
+		return
+	if is_instance_valid(_tutorial_overlay):
+		_tutorial_overlay.call("restart")
+		return
+	var steps: Array[Dictionary] = _tutorial_steps()
+	_tutorial_overlay = TUTORIAL_OVERLAY_SCRIPT.new() as CanvasLayer
+	_tutorial_overlay.name = "TutorialOverlay"
+	_tutorial_overlay.call("configure", steps)
+	_tutorial_overlay.connect("completed", _on_tutorial_finished)
+	add_child(_tutorial_overlay)
+
+
+func _tutorial_steps() -> Array[Dictionary]:
+	var steps: Array[Dictionary] = [
+		{
+			"text_key": "TUTORIAL_WELCOME",
+			"target": null
+		},
+		{
+			"text_key": "TUTORIAL_BOARD",
+			"target": _board_panel
+		},
+		{
+			"text_key": "TUTORIAL_CLUES",
+			"target": _side_panel
+		},
+		{
+			"text_key": "TUTORIAL_X_MODE",
+			"target": _mark_toggle
+		},
+		{
+			"text_key": "TUTORIAL_AUTO_X",
+			"target": _auto_x_toggle
+		},
+		{
+			"text_key": "TUTORIAL_DRAFT",
+			"target": [_draft_toggle, _erase_toggle]
+		},
+		{
+			"text_key": "TUTORIAL_HINT_VALIDATE",
+			"target": _action_row
+		}
+	]
+	return steps
+
+
+func _on_tutorial_finished() -> void:
+	_tutorial_pending = false
+	_close_tutorial()
+
+
+func _close_tutorial() -> void:
+	if is_instance_valid(_tutorial_overlay):
+		_tutorial_overlay.queue_free()
+	_tutorial_overlay = null
 
 
 func _connect_api_signals() -> void:
@@ -607,10 +701,24 @@ func _update_board_size() -> void:
 	var rows := maxi(1, SafeText.integer(case_data.get("rows"), 1))
 	var columns := maxi(1, SafeText.integer(case_data.get("columns"), 1))
 	var viewport_size := get_viewport_rect().size
-	var available_width := viewport_size.x * (0.58 if viewport_size.x >= 900 else 0.9)
-	var available_height := viewport_size.y * (0.58 if viewport_size.x >= 900 else 0.38)
+	var panel_size := _board_panel.size
+	if panel_size.x <= 0.0:
+		panel_size.x = _board_panel.custom_minimum_size.x
+		if panel_size.x <= 0.0:
+			panel_size.x = viewport_size.x * 0.9
+	if panel_size.y <= 0.0:
+		panel_size.y = _board_panel.custom_minimum_size.y
+		if panel_size.y <= 0.0:
+			panel_size.y = viewport_size.y * 0.55
+	var available_width := maxf(0.0, panel_size.x - 48.0)
+	var legend_height := (
+		_object_legend.get_combined_minimum_size().y
+		if is_instance_valid(_object_legend)
+		else 112.0
+	)
+	var available_height := maxf(0.0, panel_size.y - 48.0 - 36.0 - legend_height - 8.0)
 	var fit_cell := minf(available_width / float(columns), available_height / float(rows))
-	var cell_size := clampf(fit_cell, 42.0, 84.0)
+	var cell_size := clampf(fit_cell, 36.0, 84.0)
 	_board_aspect.ratio = float(columns) / float(rows)
 	_board_aspect.custom_minimum_size = Vector2(columns * cell_size, rows * cell_size)
 	for cell in cells:
@@ -635,6 +743,9 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		selected_character.clear()
 		_hint_history.clear()
 		hint_level = 1
+		_tutorial_completed = false
+		_result_dialog_shown = false
+		_close_tutorial()
 	_rendered_case_id = new_case_id
 	case_data = dto
 	APIService.selected_case = dto
@@ -643,18 +754,20 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		_folder_transition_title.text = _case_title.text
 		_folder_transition_cover_title.text = _case_title.text
 	var case_visuals: Variant = dto.get("visuals", {})
-	var background_id := ""
 	if case_visuals is Dictionary:
-		background_id = SafeText.text(case_visuals.get("backgroundId"), "")
 		_default_floor_id = SafeText.text(case_visuals.get("floorId"), "")
 	else:
 		_default_floor_id = ""
-	_apply_category_background(SafeText.text(dto.get("category"), ""), background_id)
+	_update_folder_case_details(dto)
 	_clue_data = dto.get("clues", []).duplicate(true) if dto.get("clues") is Array else []
 	_build_case_grid(dto)
 	_build_character_cards(dto.get("characters", []))
 	_render_clues()
 	var local_practice := APIService.offline_mode or bool(dto.get("offlineDemo", false))
+	_tutorial_pending = (
+		new_case_id == OfflineDemoCase.CASE_ID
+		and (APIService.offline_mode or bool(dto.get("offlineDemo", false)))
+	)
 	_status.text = tr("OFFLINE_DEMO_STATUS") if local_practice else tr("BOARD_READY")
 	if local_practice:
 		if APIService.selected_mode == "timed":
@@ -949,7 +1062,11 @@ func _render_map_overlays(
 		room_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		room_label.add_theme_font_size_override("font_size", 13)
 		room_label.add_theme_color_override("font_color", INK)
-		var label_style := PIXEL_UI_STYLE.paper_panel(5.0)
+		var label_style := PIXEL_UI_STYLE.flat_panel(Color.WHITE, 5.0)
+		label_style.border_color = Color("#2B211B")
+		label_style.set_border_width_all(1)
+		label_style.set_corner_radius_all(5)
+		label_style.anti_aliasing = false
 		room_label.add_theme_stylebox_override("normal", label_style)
 		room_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var label_size := room_label.get_combined_minimum_size()
@@ -994,7 +1111,7 @@ func _render_object_legend(
 ) -> void:
 	if not is_instance_valid(_occupiable_legend) or not is_instance_valid(_non_occupiable_legend):
 		return
-	for legend: HBoxContainer in [_occupiable_legend, _non_occupiable_legend]:
+	for legend: HFlowContainer in [_occupiable_legend, _non_occupiable_legend]:
 		for child in legend.get_children():
 			legend.remove_child(child)
 			child.queue_free()
@@ -1005,6 +1122,8 @@ func _render_object_legend(
 		if not cell_dto is Dictionary:
 			continue
 		var object_info: Dictionary = objects_by_coordinate.get(key, {})
+		if bool(object_info.get("multiCell", false)) and not bool(object_info.get("isOverlayAnchor", false)):
+			continue
 		var visual_value: Variant = cell_dto.get("visual", {})
 		var visual: Dictionary = visual_value if visual_value is Dictionary else {}
 		var visual_id := SafeText.text(
@@ -1017,13 +1136,8 @@ func _render_object_legend(
 			item_label = SafeText.text(cell_dto.get("name"), "")
 		if item_label.is_empty():
 			item_label = tr("BOARD_OBJECT")
-		var object_ids: Array = object_info.get("ids", [])
-		var object_id_strings := PackedStringArray()
-		for object_id: Variant in object_ids:
-			object_id_strings.append(str(object_id))
-		var unique_key := "|".join(object_id_strings) if not object_ids.is_empty() else visual_id
-		if unique_key.is_empty():
-			unique_key = item_label.to_lower()
+		item_label = _object_legend_display_label(item_label, visual_id)
+		var unique_key := _object_legend_unique_key(item_label, visual_id)
 		var can_occupy := bool(cell_dto.get("occupable", false))
 		var seen_group := seen_occupiable if can_occupy else seen_blocked
 		if seen_group.has(unique_key):
@@ -1031,20 +1145,51 @@ func _render_object_legend(
 		seen_group[unique_key] = true
 		var target := _occupiable_legend if can_occupy else _non_occupiable_legend
 		_add_object_legend_item(target, item_label, visual_id, can_occupy)
-	for legend: HBoxContainer in [_occupiable_legend, _non_occupiable_legend]:
+	for legend: HFlowContainer in [_occupiable_legend, _non_occupiable_legend]:
 		if legend.get_child_count() == 0:
 			var empty_label := Label.new()
 			empty_label.text = tr("BOARD_NO_OBJECTS")
-			empty_label.add_theme_font_size_override("font_size", 10)
+			empty_label.add_theme_font_size_override("font_size", 12)
 			empty_label.add_theme_color_override("font_color", MUTED)
 			legend.add_child(empty_label)
 
 
+func _object_legend_unique_key(item_label: String, visual_id: String) -> String:
+	var normalized_visual_id := visual_id.strip_edges().to_lower()
+	if normalized_visual_id in ["obstacle.carpet", "obstacle.carpet.double"]:
+		return "carpet"
+	if normalized_visual_id in ["obstacle.table", "obstacle.table.double"]:
+		return "table"
+	var normalized_label := item_label.strip_edges().to_lower()
+	if normalized_label == tr("BOARD_OBJECT").strip_edges().to_lower() and not normalized_visual_id.is_empty():
+		return normalized_visual_id
+	return normalized_label if not normalized_label.is_empty() else normalized_visual_id
+
+
+func _object_legend_display_label(item_label: String, visual_id: String) -> String:
+	var normalized_visual_id := visual_id.strip_edges().to_lower()
+	var normalized_label := item_label.strip_edges().to_lower()
+	if (
+		normalized_visual_id in ["obstacle.table", "obstacle.table.double"]
+		or normalized_label.begins_with("mesa ")
+		or normalized_label.begins_with("table ")
+	):
+		return tr("BOARD_TABLE_OBJECT")
+	if (
+		normalized_visual_id in ["obstacle.carpet", "obstacle.carpet.double"]
+		or normalized_label.begins_with("alfombra ")
+		or normalized_label.begins_with("rug ")
+	):
+		return tr("BOARD_CARPET_OBJECT")
+	return item_label
+
+
 func _add_object_legend_item(
-	legend: HBoxContainer, item_label: String, visual_id: String, can_occupy: bool
+	legend: HFlowContainer, item_label: String, visual_id: String, can_occupy: bool
 ) -> void:
 	var item := PanelContainer.new()
-	item.custom_minimum_size = Vector2(118, 34)
+	item.custom_minimum_size = Vector2(108, 30)
+	item.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	item.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(4.0))
 	item.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	item.tooltip_text = item_label
@@ -1076,8 +1221,9 @@ func _add_object_legend_item(
 	label.custom_minimum_size.x = 70
 	label.clip_text = true
 	label.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	label.add_theme_font_size_override("font_size", 10)
+	label.add_theme_font_size_override("font_size", 12)
 	label.add_theme_color_override("font_color", INK)
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	content.add_child(label)
 
 
@@ -1363,11 +1509,13 @@ func assign_character(cell: DeathDokuBoardCell, character: Dictionary) -> bool:
 	if dragged_character_id.is_empty():
 		_status.text = tr("BOARD_CHARACTER_ID_MISSING")
 		return false
-	if mark_mode:
+	if draft_mode:
 		if not can_place_character(cell, dragged_character_id):
 			return false
-		var candidate_name := SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN"))
-		return cell.add_candidate_mark(candidate_name)
+		var draft_name := SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN"))
+		if cell.empty_marked:
+			cell.set_empty_mark(false)
+		return cell.add_candidate_mark(draft_name)
 	if not cell.occupable:
 		return false
 	if not _position_state.place(dragged_character_id, cell.cell_x, cell.cell_y):
@@ -1377,13 +1525,17 @@ func assign_character(cell: DeathDokuBoardCell, character: Dictionary) -> bool:
 	var character_name := SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN"))
 	_sync_position_views()
 	cell.set_character(dragged_character_id, character_name)
+	if auto_x_mode:
+		_mark_auto_x_for_row_and_column(cell)
 	_animate_cell(cell, GOLD)
 	_send_versus_progress()
 	return true
 
 
 func can_place_character(cell: DeathDokuBoardCell, character_id: String) -> bool:
-	if mark_mode:
+	if erase_mode:
+		return false
+	if draft_mode:
 		return (
 			cell.occupable
 			and cell.character_id.is_empty()
@@ -1394,11 +1546,70 @@ func can_place_character(cell: DeathDokuBoardCell, character_id: String) -> bool
 
 func _on_mark_mode_toggled(enabled: bool) -> void:
 	mark_mode = enabled
+	if enabled:
+		_disable_other_cell_modes("x")
 	_status.text = tr("BOARD_CANDIDATE_HINT") if enabled else tr("BOARD_READY")
+
+
+func _on_draft_mode_toggled(enabled: bool) -> void:
+	draft_mode = enabled
+	if enabled:
+		_disable_other_cell_modes("draft")
+	_status.text = tr("BOARD_DRAFT_STATUS") if enabled else tr("BOARD_READY")
+
+
+func _on_erase_mode_toggled(enabled: bool) -> void:
+	erase_mode = enabled
+	if enabled:
+		_disable_other_cell_modes("erase")
+	_status.text = tr("BOARD_ERASE_STATUS") if enabled else tr("BOARD_READY")
+
+
+func _disable_other_cell_modes(active_mode: String) -> void:
+	if active_mode != "x":
+		mark_mode = false
+		if is_instance_valid(_mark_toggle):
+			_mark_toggle.set_pressed_no_signal(false)
+	if active_mode != "draft":
+		draft_mode = false
+		if is_instance_valid(_draft_toggle):
+			_draft_toggle.set_pressed_no_signal(false)
+	if active_mode != "erase":
+		erase_mode = false
+		if is_instance_valid(_erase_toggle):
+			_erase_toggle.set_pressed_no_signal(false)
+
+
+func _on_auto_x_toggled(enabled: bool) -> void:
+	auto_x_mode = enabled
+	_status.text = tr("BOARD_AUTO_X_STATUS") if enabled else tr("BOARD_READY")
+
+
+func _mark_auto_x_for_row_and_column(placed_cell: DeathDokuBoardCell) -> void:
+	for cell in cells:
+		if (
+			cell == placed_cell
+			or not cell.occupable
+			or not cell.character_id.is_empty()
+			or cell.empty_marked
+		):
+			continue
+		if cell.cell_x == placed_cell.cell_x or cell.cell_y == placed_cell.cell_y:
+			cell.set_empty_mark(true)
 
 
 func _on_cell_pressed(cell: DeathDokuBoardCell) -> void:
 	selected_cell = cell
+	if erase_mode:
+		var removed_character := not cell.character_id.is_empty()
+		if removed_character:
+			_position_state.remove_at(cell.cell_x, cell.cell_y)
+			cell.clear_character()
+			_send_versus_progress()
+		cell.clear_marks()
+		if removed_character:
+			_animate_cell(cell, GOLD)
+		return
 	if mark_mode:
 		if not cell.toggle_empty_mark():
 			_status.text = tr("BOARD_MARK_X_UNAVAILABLE")
@@ -1447,7 +1658,10 @@ func _character_by_id(character_id: String) -> Dictionary:
 
 
 func _validate_solution() -> void:
-	if _session_ended or case_data.is_empty() or _request_started:
+	if _session_ended or case_data.is_empty() or _request_started or _tutorial_completed:
+		return
+	if _is_local_tutorial():
+		_validate_tutorial_solution()
 		return
 	_request_started = true
 	_status.text = tr("BOARD_CHECKING")
@@ -1479,6 +1693,176 @@ func _validate_solution() -> void:
 	else:
 		_request_started = false
 		_status.text = tr("BOARD_CASE_INVALID")
+
+
+func _is_local_tutorial() -> bool:
+	return (
+		bool(case_data.get("localTutorial", false))
+		or SafeText.text(case_data.get("id"), "") == OfflineDemoCase.CASE_ID
+	)
+
+
+func _validate_tutorial_solution() -> void:
+	var solution_value: Variant = case_data.get("solution")
+	if not solution_value is Dictionary:
+		_status.text = tr("TUTORIAL_SOLUTION_INVALID")
+		UIManager.show_toast(_status.text, "error")
+		return
+	var solution: Dictionary = solution_value
+	var expected_value: Variant = solution.get("positions")
+	var murderer_id := SafeText.text(solution.get("murderer_id"), "")
+	if not expected_value is Array or murderer_id.is_empty():
+		_status.text = tr("TUTORIAL_SOLUTION_INVALID")
+		UIManager.show_toast(_status.text, "error")
+		return
+	var expected_positions: Dictionary = {}
+	for position_value: Variant in expected_value:
+		if (
+			not position_value is Dictionary
+			or not _is_integer_value(position_value.get("x"))
+			or not _is_integer_value(position_value.get("y"))
+		):
+			_status.text = tr("TUTORIAL_SOLUTION_INVALID")
+			UIManager.show_toast(_status.text, "error")
+			return
+		var character_id := SafeText.text(position_value.get("characterId"), "")
+		if character_id.is_empty() or expected_positions.has(character_id):
+			_status.text = tr("TUTORIAL_SOLUTION_INVALID")
+			UIManager.show_toast(_status.text, "error")
+			return
+		expected_positions[character_id] = _coordinate_key(
+			int(position_value["x"]), int(position_value["y"])
+		)
+	if expected_positions.size() != case_data.get("characters", []).size():
+		_status.text = tr("TUTORIAL_SOLUTION_INVALID")
+		UIManager.show_toast(_status.text, "error")
+		return
+	if _character_by_id(murderer_id).is_empty():
+		_status.text = tr("TUTORIAL_SOLUTION_INVALID")
+		UIManager.show_toast(_status.text, "error")
+		return
+
+	var placed_positions: Dictionary = {}
+	for position: Dictionary in positions:
+		placed_positions[SafeText.text(position.get("characterId"), "")] = _coordinate_key(
+			int(position.get("x", -1)), int(position.get("y", -1))
+		)
+	var correct_count := 0
+	for character_id: String in expected_positions:
+		var is_correct: bool = (
+			placed_positions.has(character_id)
+			and placed_positions[character_id] == expected_positions[character_id]
+		)
+		if is_correct:
+			correct_count += 1
+		for cell in cells:
+			if cell.character_id == character_id:
+				cell.set_tutorial_checked(is_correct)
+				break
+
+	if correct_count != expected_positions.size():
+		_status.text = tr("BOARD_TUTORIAL_PROGRESS") % [correct_count, expected_positions.size()]
+		return
+
+	_tutorial_completed = true
+	case_data["tutorialCompleted"] = true
+	_status.text = tr("TUTORIAL_COMPLETE_STATUS")
+	_show_tutorial_completion(murderer_id)
+
+
+func _show_tutorial_completion(murderer_id: String) -> void:
+	var murderer := _character_by_id(murderer_id)
+	var victim: Dictionary = {}
+	for character_value: Variant in case_data.get("characters", []):
+		if (
+			character_value is Dictionary
+			and (
+				bool(character_value.get("is_victim", false))
+				or SafeText.text(character_value.get("role"), "").to_upper() == "VICTIM"
+			)
+		):
+			victim = character_value
+			break
+	if murderer.is_empty() or victim.is_empty():
+		_status.text = tr("TUTORIAL_SOLUTION_INVALID")
+		UIManager.show_toast(_status.text, "error")
+		return
+	var dialog := Window.new()
+	dialog.name = "TutorialCompletionDialog"
+	dialog.title = tr("TUTORIAL_COMPLETE_TITLE")
+	dialog.size = Vector2i(380, 260)
+	dialog.min_size = Vector2i(340, 240)
+	dialog.unresizable = true
+	dialog.transient = true
+	dialog.exclusive = true
+	dialog.close_requested.connect(
+		func():
+			_result_open = false
+			dialog.queue_free()
+	)
+	var frame := PanelContainer.new()
+	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	frame.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(12.0))
+	dialog.add_child(frame)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 8)
+	frame.add_child(content)
+	var heading := Label.new()
+	heading.text = tr("TUTORIAL_COMPLETE_TITLE")
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	heading.add_theme_font_size_override("font_size", 18)
+	heading.add_theme_color_override("font_color", INK)
+	content.add_child(heading)
+	var portraits := HBoxContainer.new()
+	portraits.alignment = BoxContainer.ALIGNMENT_CENTER
+	portraits.add_theme_constant_override("separation", 20)
+	content.add_child(portraits)
+	_add_tutorial_result_character(portraits, murderer, tr("TUTORIAL_RESULT_CULPRIT"))
+	_add_tutorial_result_character(portraits, victim, tr("CHARACTER_VICTIM"))
+	var close_button := _button(tr("UI_CLOSE"))
+	close_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close_button.pressed.connect(
+		func():
+			_result_open = false
+			dialog.queue_free()
+	)
+	content.add_child(close_button)
+	add_child(dialog)
+	_tutorial_result_dialog = dialog
+	_result_open = true
+	dialog.popup_centered()
+	UIManager.show_toast(tr("TUTORIAL_COMPLETE_STATUS"), "success")
+
+
+func _add_tutorial_result_character(parent: HBoxContainer, character: Dictionary, role: String) -> void:
+	var card := VBoxContainer.new()
+	card.custom_minimum_size.x = 112
+	card.add_theme_constant_override("separation", 4)
+	parent.add_child(card)
+	var portrait := TextureRect.new()
+	portrait.custom_minimum_size = Vector2(72, 72)
+	portrait.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	portrait.texture = DeathDokuCharacterCard.portrait_for(
+		SafeText.text(character.get("id"), ""),
+		SafeText.text(character.get("texturePath"), SafeText.text(character.get("texture_path"), "")),
+		SafeText.text(character.get("visualId"), "")
+	)
+	card.add_child(portrait)
+	var name_label := Label.new()
+	name_label.text = SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN"))
+	name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	name_label.add_theme_font_size_override("font_size", 14)
+	name_label.add_theme_color_override("font_color", INK)
+	card.add_child(name_label)
+	var role_label := Label.new()
+	role_label.text = role
+	role_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	role_label.add_theme_font_size_override("font_size", 12)
+	role_label.add_theme_color_override("font_color", MUTED)
+	card.add_child(role_label)
 
 
 func _on_classic_match_created(match_data: Dictionary) -> void:
@@ -1538,21 +1922,6 @@ func _on_hint_received(hint: Dictionary) -> void:
 		_render_clues()
 	_status.text = hint_text if not hint_text.is_empty() else tr("BOARD_HINT_READY")
 	UIManager.show_toast(tr("BOARD_HINT_READY"), "hint")
-
-
-func _apply_category_background(category: String, background_id: String = "") -> void:
-	var normalized_category := category.to_upper()
-	var background_path := str(CATEGORY_BACKGROUNDS.get(normalized_category, ""))
-	var background_texture := VISUAL_CATALOG.background_for(background_id)
-	if background_texture == null and not background_path.is_empty():
-		if ResourceLoader.exists(background_path):
-			background_texture = load(background_path) as Texture2D
-	if background_texture == null:
-		background_texture = FORENSIC_BACKGROUND
-	_background_image.texture = background_texture
-	_background_image.visible = true
-	_background_tint.visible = true
-	_background_tint.color = Color(PAPER, 0.25)
 
 
 func _on_timed_match_created(match_data: Dictionary) -> void:
@@ -1816,6 +2185,153 @@ func _panel() -> PanelContainer:
 	return panel
 
 
+func _folder_style(
+	background: Color,
+	content_margin: float = 8.0,
+	border_width: int = 2,
+	shadow_offset: Vector2 = Vector2(3, 3)
+) -> StyleBoxFlat:
+	var style := PIXEL_UI_STYLE.flat_panel(background, content_margin)
+	style.border_color = Color("#2B211B")
+	style.set_border_width_all(border_width)
+	style.shadow_offset = shadow_offset
+	style.shadow_size = 1 if shadow_offset != Vector2.ZERO else 0
+	style.shadow_color = Color("#2B211B", 0.42)
+	style.anti_aliasing = false
+	return style
+
+
+func _folder_tag(text: String, background: Color, border_width: int = 2) -> Label:
+	var tag := Label.new()
+	tag.text = text
+	tag.custom_minimum_size = Vector2(0, 27)
+	tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tag.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	tag.add_theme_font_size_override("font_size", 13)
+	tag.add_theme_color_override("font_color", INK)
+	tag.add_theme_stylebox_override(
+		"normal", _folder_style(background, 7.0, border_width, Vector2(3, 3))
+	)
+	return tag
+
+
+func _tool_button(
+	icon_kind: String, tooltip: String, toggle: bool, callback: Callable
+) -> Button:
+	var button := Button.new()
+	button.name = "%sToolButton" % icon_kind
+	button.tooltip_text = tooltip
+	button.toggle_mode = toggle
+	button.custom_minimum_size = Vector2(36, 36)
+	button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.icon = _tool_icon(icon_kind)
+	button.expand_icon = false
+	button.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	button.add_theme_stylebox_override("normal", _tool_style(false))
+	button.add_theme_stylebox_override("hover", _tool_style(false, true))
+	button.add_theme_stylebox_override("pressed", _tool_style(true))
+	button.add_theme_stylebox_override("hover_pressed", _tool_style(true, true))
+	button.add_theme_stylebox_override("focus", _tool_style(false))
+	button.add_theme_stylebox_override("disabled", _tool_style(false))
+	button.toggled.connect(callback)
+	UIManager.bind_hover(button)
+	return button
+
+
+func _tool_style(pressed: bool, hovered: bool = false) -> StyleBoxFlat:
+	var background := Color("#E8B858") if pressed else Color("#F7F1E3")
+	if hovered and not pressed:
+		background = Color("#EFE2C4")
+	var style := PIXEL_UI_STYLE.flat_panel(background, 0.0, Color("#1E1815"), Vector2(3, 3))
+	style.set_border_width_all(3 if pressed else 2)
+	style.content_margin_top = 5.0 if pressed else 4.0
+	style.content_margin_bottom = 4.0
+	style.shadow_size = 1
+	style.shadow_color = Color("#2B211B", 0.42)
+	return style
+
+
+func _tool_icon(kind: String) -> Texture2D:
+	var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	image.fill(Color.TRANSPARENT)
+	var outline := Color("#2B211B")
+	match kind:
+		"draft":
+			for step in range(8):
+				var x := 3 + step
+				var y := 10 - step
+				_paint_icon_rect(image, x - 1, y - 1, 4, 4, outline)
+				_paint_icon_rect(image, x, y, 2, 2, Color("#E8B858"))
+			_paint_icon_rect(image, 2, 12, 4, 2, outline)
+			_paint_icon_rect(image, 3, 12, 2, 1, Color("#FFFDF7"))
+		"eraser":
+			for step in range(6):
+				var x := 4 + step
+				var y := 3 + step
+				_paint_icon_rect(image, x - 1, y - 1, 4, 4, outline)
+				_paint_icon_rect(image, x, y, 2, 2, Color("#E58A79"))
+			_paint_icon_rect(image, 4, 10, 8, 2, outline)
+			_paint_icon_rect(image, 5, 10, 6, 1, Color("#FFFDF7"))
+		"x", "x_plus":
+			for step in range(8):
+				for thickness in range(-1, 2):
+					_set_icon_pixel(image, 4 + step, 4 + step + thickness, outline)
+					_set_icon_pixel(image, 11 - step, 4 + step + thickness, outline)
+				if step > 0 and step < 7:
+					_set_icon_pixel(image, 4 + step, 4 + step, Color("#D93829"))
+					_set_icon_pixel(image, 11 - step, 4 + step, Color("#D93829"))
+			if kind == "x_plus":
+				_paint_icon_rect(image, 11, 1, 4, 2, outline)
+				_paint_icon_rect(image, 12, 0, 2, 4, outline)
+				_paint_icon_rect(image, 12, 1, 2, 2, Color("#E8B858"))
+	var texture := ImageTexture.create_from_image(image)
+	return texture
+
+
+func _paint_icon_rect(
+	image: Image, x: int, y: int, width: int, height: int, color: Color
+) -> void:
+	for pixel_y in range(y, y + height):
+		for pixel_x in range(x, x + width):
+			_set_icon_pixel(image, pixel_x, pixel_y, color)
+
+
+func _set_icon_pixel(image: Image, x: int, y: int, color: Color) -> void:
+	if x >= 0 and x < image.get_width() and y >= 0 and y < image.get_height():
+		image.set_pixel(x, y, color)
+
+
+func _update_folder_case_details(dto: Dictionary) -> void:
+	if not is_instance_valid(_folder_case_title) or not is_instance_valid(_folder_case_metadata):
+		return
+	_folder_case_title.text = SafeText.text(
+		dto.get("title"), SafeText.text(dto.get("name"), tr("BOARD_TITLE"))
+	)
+	var difficulty := SafeText.text(dto.get("difficulty"), "").to_upper()
+	match difficulty:
+		"EASY", "FACIL", "FÁCIL":
+			difficulty = tr("CASES_EASY")
+		"MEDIUM", "MEDIO", "MEDIA":
+			difficulty = tr("CASES_MEDIUM")
+		"HARD", "DIFICIL", "DIFÍCIL":
+			difficulty = tr("CASES_HARD")
+		_:
+			difficulty = tr("CASES_DIFFICULTY_UNKNOWN") if not difficulty.is_empty() else ""
+	var rows := SafeText.integer(dto.get("rows"), 0)
+	var columns := SafeText.integer(dto.get("columns"), 0)
+	var dimensions := "%d×%d" % [columns, rows] if rows > 0 and columns > 0 else ""
+	var details: Array[String] = []
+	if not difficulty.is_empty():
+		details.append("%s: %s" % [tr("CASES_DIFFICULTY"), difficulty])
+	if not dimensions.is_empty():
+		details.append(dimensions)
+	_folder_case_metadata.text = " · ".join(details)
+
+
 func _section_title(text: String) -> Label:
 	var label := Label.new()
 	label.text = text
@@ -1836,26 +2352,21 @@ func _section_header(text: String, icon_kind: String) -> HBoxContainer:
 	return header
 
 
-func _button(text: String) -> Button:
+func _button(text: String, primary: bool = false) -> Button:
 	var button := Button.new()
 	button.text = text
-	_style_button(button)
+	_style_button(button, primary)
 	return button
 
 
-func _style_button(button: Button) -> void:
-	var button_width := minf(140.0, maxf(92.0, button.text.length() * 6.5 + 24.0))
+func _style_button(button: Button, primary: bool = false) -> void:
+	var horizontal_padding := 24.0
+	var button_width := minf(
+		140.0, maxf(92.0, button.text.length() * 6.5 + horizontal_padding)
+	)
 	button.custom_minimum_size = Vector2(button_width, 34)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	button.add_theme_font_size_override("font_size", 15)
-	button.add_theme_color_override("font_color", Color("#1E1E1E"))
-	button.add_theme_color_override("font_hover_color", INK)
-	button.add_theme_color_override("font_pressed_color", INK)
-	button.add_theme_color_override("font_disabled_color", Color("#8C8880"))
-	button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
-	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
-	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#E8D0A2")))
-	button.add_theme_stylebox_override("focus", PIXEL_UI_STYLE.button(Color.WHITE))
-	button.add_theme_stylebox_override("disabled", PIXEL_UI_STYLE.button(Color("#EEE8DA")))
+	button.add_theme_font_size_override("font_size", 13 if not primary else 14)
+	PIXEL_UI_STYLE.style_button(button, primary)
 	button.pivot_offset = Vector2(button_width / 2.0, 17)
 	UIManager.bind_hover(button)

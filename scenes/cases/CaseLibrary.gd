@@ -1,8 +1,7 @@
 extends Control
 
-const GOLD := Color("#94652A")
-const MUTED := Color("#625E58")
-const INK := Color("#222222")
+const MUTED := Color("#6E6259")
+const INK := Color("#1E1815")
 const SafeText := preload("res://core/SafeText.gd")
 const OfflineDemoCase := preload("res://data/OfflineDemoCase.gd")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
@@ -25,7 +24,6 @@ var _case_list: GridContainer
 var _case_scroll: ScrollContainer
 var _status: Label
 var _auth_modal: Window
-var _tutorial_dialog: AcceptDialog
 var _cases_loading := false
 var _case_summaries: Array = []
 
@@ -41,12 +39,7 @@ func _ready() -> void:
 	APIService.offline_mode_changed.connect(_on_offline_mode_changed)
 	APIService.feature_unavailable.connect(_on_feature_unavailable)
 	APIService.profile_stats_loaded.connect(_on_profile_stats_loaded)
-	_case_summaries = [OfflineDemoCase.load_summary()]
-	if _case_summaries[0].is_empty():
-		_case_summaries.clear()
-	else:
-		_render_case_summaries()
-		_status.text = tr("CASES_LOADING")
+	_status.text = tr("CASES_LOADING")
 	_cases_loading = true
 	APIService.load_user_stats()
 	APIService.load_case_library()
@@ -92,9 +85,9 @@ func _build_interface() -> void:
 	title.add_theme_color_override("font_color", INK)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
-	var tutorial := _button(tr("UI_TUTORIAL"))
-	tutorial.pressed.connect(_show_tutorial)
-	header.add_child(tutorial)
+	var tutorial_button := _button(tr("UI_TUTORIAL"))
+	tutorial_button.pressed.connect(_open_tutorial_case)
+	header.add_child(tutorial_button)
 	var sign_in := _button(tr("PROFILE_SIGN_IN"))
 	sign_in.pressed.connect(_open_auth)
 	header.add_child(sign_in)
@@ -170,19 +163,6 @@ func _build_interface() -> void:
 	layout.add_child(_status)
 	_auth_modal = load("res://scenes/user/AuthModal.tscn").instantiate() as Window
 	add_child(_auth_modal)
-	_tutorial_dialog = AcceptDialog.new()
-	_tutorial_dialog.title = tr("MENU_HELP_TITLE")
-	_tutorial_dialog.dialog_text = tr("TUTORIAL_TEXT")
-	_tutorial_dialog.confirmed.connect(_on_tutorial_confirmed)
-	add_child(_tutorial_dialog)
-	var tutorial_label := _tutorial_dialog.get_label()
-	tutorial_label.add_theme_font_override("font", PIXEL_UI_STYLE.ui_theme().default_font)
-	tutorial_label.add_theme_color_override("font_color", INK)
-	tutorial_label.add_theme_font_size_override("font_size", 15)
-	var tutorial_ok := _tutorial_dialog.get_ok_button()
-	tutorial_ok.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
-	tutorial_ok.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
-	tutorial_ok.add_theme_color_override("font_color", INK)
 
 
 func _load_filtered_cases(_selected_index: int = 0) -> void:
@@ -210,25 +190,18 @@ func _on_profile_stats_loaded(_stats: Dictionary) -> void:
 func _render_case_summaries() -> void:
 	for child in _case_list.get_children():
 		child.queue_free()
-	var summaries_to_render := _case_summaries.duplicate(true)
-	var demo_summary := OfflineDemoCase.load_summary()
-	if not demo_summary.is_empty() and _should_include_demo_case(demo_summary):
-		var demo_id := SafeText.text(demo_summary.get("id"), "")
-		var already_listed := false
-		for summary: Variant in summaries_to_render:
-			if summary is Dictionary and SafeText.text(summary.get("id"), "") == demo_id:
-				already_listed = true
-				break
-		if not already_listed:
-			summaries_to_render.append(demo_summary)
+	var summaries_to_render: Array = []
+	for summary: Variant in _case_summaries:
+		if (
+			summary is Dictionary
+			and SafeText.text(summary.get("id"), "") != OfflineDemoCase.CASE_ID
+			and not bool(summary.get("offlineDemo", false))
+		):
+			summaries_to_render.append(summary.duplicate(true))
 	if summaries_to_render.is_empty():
 		_status.text = tr("CASES_EMPTY")
 		return
-	_status.text = (
-		tr("OFFLINE_DEMO_STATUS")
-		if APIService.offline_mode
-		else "%d %s" % [summaries_to_render.size(), tr("CASES_COUNT")]
-	)
+	_status.text = "%d %s" % [summaries_to_render.size(), tr("CASES_COUNT")]
 	for index in summaries_to_render.size():
 		var summary: Variant = summaries_to_render[index]
 		if not summary is Dictionary:
@@ -266,22 +239,6 @@ func _animate_case_card(card: Control, index: int) -> void:
 func _set_case_card_hover(card: Control, hovered: bool) -> void:
 	if is_instance_valid(card):
 		card.modulate = Color("#FFF8E8") if hovered else Color.WHITE
-
-
-func _should_include_demo_case(summary: Dictionary) -> bool:
-	if APIService.offline_mode:
-		return true
-	var category_index := _category_filter.get_selected_id()
-	var difficulty_index := _difficulty_filter.get_selected_id()
-	var selected_category: String = CASE_CATEGORIES[category_index]
-	var difficulty_values: Array[String] = ["", "EASY", "MEDIUM", "HARD"]
-	return (
-		(selected_category.is_empty() or selected_category == SafeText.text(summary.get("category"), ""))
-		and (
-			difficulty_values[difficulty_index].is_empty()
-			or difficulty_values[difficulty_index] == SafeText.text(summary.get("difficulty"), "")
-		)
-	)
 
 
 func _case_row(summary: Dictionary) -> Control:
@@ -362,11 +319,7 @@ func _difficulty_badge(raw_difficulty: String) -> Control:
 	var accent: Color = definition["color"]
 	var badge := PanelContainer.new()
 	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("#F8F3E8")
-	style.border_color = accent.darkened(0.12)
-	style.set_border_width_all(2)
-	style.set_corner_radius_all(0)
+	var style := PIXEL_UI_STYLE.flat_panel(accent.lightened(0.65), 4.0)
 	style.content_margin_left = 10
 	style.content_margin_right = 10
 	style.content_margin_top = 4
@@ -374,7 +327,7 @@ func _difficulty_badge(raw_difficulty: String) -> Control:
 	badge.add_theme_stylebox_override("panel", style)
 	var label := _label(tr(str(definition["label"])))
 	label.add_theme_font_size_override("font_size", 12)
-	label.add_theme_color_override("font_color", accent)
+	label.add_theme_color_override("font_color", INK)
 	badge.add_child(label)
 	return badge
 
@@ -382,6 +335,20 @@ func _difficulty_badge(raw_difficulty: String) -> Control:
 func _open_case(summary: Dictionary) -> void:
 	APIService.selected_case = summary
 	get_tree().change_scene_to_file("res://scenes/board/GameBoard.tscn")
+
+
+func _open_tutorial_case() -> void:
+	var demo_case := OfflineDemoCase.load_document()
+	if demo_case.is_empty():
+		_status.text = tr("CASES_ERROR_GENERIC")
+		return
+	demo_case["offlineDemo"] = true
+	demo_case["localTutorial"] = true
+	APIService.selected_mode = "practice"
+	APIService.selected_case = demo_case
+	var change_error := get_tree().change_scene_to_file("res://scenes/board/GameBoard.tscn")
+	if change_error != OK:
+		_status.text = tr("CASES_ERROR_GENERIC")
 
 
 func _set_mode(mode: String) -> void:
@@ -401,23 +368,11 @@ func _open_auth() -> void:
 	_auth_modal.call("open_modal")
 
 
-func _show_tutorial() -> void:
-	_tutorial_dialog.popup_centered()
-
-
-func _on_tutorial_confirmed() -> void:
-	if not APIService.access_token.is_empty():
-		APIService.set_tutorial_completed(true)
-
-
-
 func _on_api_error(status_code: int, message: String) -> void:
 	if not _cases_loading or message.strip_edges() == "NOT_IMPLEMENTED":
 		return
 	_cases_loading = false
 	if status_code == 0 or message == "CONNECTION_ERROR":
-		if _show_offline_demo_case():
-			return
 		_status.text = tr("CASES_ERROR_CONNECTION")
 	elif status_code == 401:
 		_status.text = tr("CASES_ERROR_UNAUTHORIZED")
@@ -431,20 +386,13 @@ func _on_api_error(status_code: int, message: String) -> void:
 		_status.text = tr("CASES_ERROR_GENERIC")
 
 
-func _show_offline_demo_case() -> bool:
-	var summary := OfflineDemoCase.load_summary()
-	if summary.is_empty():
-		return false
-	_case_summaries = [summary]
-	_render_case_summaries()
-	return true
-
-
 func _on_offline_mode_changed(enabled: bool) -> void:
 	if not enabled or not _cases_loading:
 		return
-	if _show_offline_demo_case():
-		_cases_loading = false
+	_cases_loading = false
+	_case_summaries.clear()
+	_render_case_summaries()
+	_status.text = tr("CASES_ERROR_CONNECTION")
 
 
 ## M2 stubs keep a neutral empty state instead of painting an error.
@@ -477,11 +425,8 @@ func _button(text: String) -> Button:
 	var button_width := minf(140.0, maxf(92.0, text.length() * 7.0 + 28.0))
 	button.custom_minimum_size = Vector2(button_width, 36)
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	button.add_theme_color_override("font_color", INK)
-	button.add_theme_color_override("font_hover_color", GOLD)
-	button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
-	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
-	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#E8D0A2")))
+	button.add_theme_font_size_override("font_size", 13)
+	PIXEL_UI_STYLE.style_button(button)
 	button.pivot_offset = Vector2(56, 18)
 	UIManager.bind_hover(button)
 	return button

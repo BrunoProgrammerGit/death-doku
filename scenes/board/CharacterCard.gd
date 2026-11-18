@@ -2,8 +2,8 @@ class_name DeathDokuCharacterCard extends Button
 
 const DEFAULT_PORTRAIT: Texture2D = preload("res://assets/characters/default_character.svg")
 const DEFAULT_PORTRAIT_PNG := "res://assets/characters/default_suspect.png"
-const INK := Color("#222222")
-const MUTED := Color("#625E58")
+const INK := Color("#1E1815")
+const MUTED := Color("#6E6259")
 const VICTIM_NOTE := "La Víctima. Ocupa la última posición libre."
 const VISUAL_CATALOG := preload("res://data/case_visual_catalog.gd")
 const SafeText := preload("res://core/SafeText.gd")
@@ -15,10 +15,10 @@ var _selected: bool = false
 @onready var portrait: TextureRect = $Margin/Content/Portrait
 @onready var name_label: Label = $Margin/Content/Details/Name
 @onready var role_label: Label = $Margin/Content/Details/Role
-@onready var clue_panel: PanelContainer = $Margin/Content/Clue
+@onready var clue_panel: MarginContainer = $Margin/Content/Clue
 @onready var clue_label: Label = $Margin/Content/Clue/Label
 @onready var victim_mark: Label = $Margin/Content/Portrait/VictimMark
-@onready var victim_note_panel: PanelContainer = $Margin/Content/VictimNote
+@onready var victim_note_panel: MarginContainer = $Margin/Content/VictimNote
 @onready var victim_note_label: Label = $Margin/Content/VictimNote/Label
 var _case_clue: String = ""
 
@@ -30,6 +30,12 @@ func _ready() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_DRAG
 	pivot_offset = size / 2.0
 	tooltip_text = ""
+	add_theme_color_override("font_color", INK)
+	add_theme_color_override("font_hover_color", INK)
+	add_theme_color_override("font_pressed_color", INK)
+	add_theme_color_override("font_hover_pressed_color", INK)
+	add_theme_color_override("font_focus_color", INK)
+	add_theme_color_override("font_disabled_color", MUTED)
 	$Margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$Margin/Content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	$Margin/Content/Portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -43,21 +49,22 @@ func _ready() -> void:
 	victim_note_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	victim_note_panel.clip_contents = true
 	victim_note_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_theme_stylebox_override("normal", _style(Color.WHITE, false))
+	add_theme_stylebox_override("normal", _style(Color("#FAF6EC"), false))
 	add_theme_stylebox_override("hover", _style(Color("#FCFAF5"), false, true))
-	add_theme_stylebox_override("pressed", _style(Color("#F4F0E7"), true))
-	add_theme_stylebox_override("focus", _style(Color.WHITE, _selected))
-	var clue_style := _note_style()
-	clue_panel.add_theme_stylebox_override("panel", clue_style)
-	victim_note_panel.add_theme_stylebox_override("panel", _note_style())
+	add_theme_stylebox_override("pressed", _style(Color("#F4D898"), true))
+	add_theme_stylebox_override("focus", _style(Color("#FAF6EC"), _selected))
 	clue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	clue_label.add_theme_font_size_override("font_size", 13)
 	clue_label.add_theme_color_override("font_color", INK)
 	victim_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	victim_note_label.add_theme_font_size_override("font_size", 11)
+	victim_note_label.add_theme_font_size_override("font_size", 12)
 	victim_note_label.add_theme_color_override("font_color", INK)
 	name_label.add_theme_font_size_override("font_size", 14)
-	role_label.add_theme_font_size_override("font_size", 11)
+	var bold_font := FontVariation.new()
+	bold_font.base_font = PIXEL_UI_STYLE.FONT
+	bold_font.variation_embolden = 0.6
+	name_label.add_theme_font_override("font", bold_font)
+	role_label.add_theme_font_size_override("font_size", 12)
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_label.clip_text = true
 	name_label.add_theme_color_override("font_color", INK)
@@ -80,8 +87,10 @@ func setup(dto: Dictionary) -> void:
 func set_selected(selected: bool) -> void:
 	_selected = selected
 	if is_node_ready():
-		add_theme_stylebox_override("normal", _style(Color.WHITE, _selected))
-		add_theme_stylebox_override("focus", _style(Color.WHITE, _selected))
+		add_theme_stylebox_override(
+			"normal", _style(Color("#FAF6EC"), _selected)
+		)
+		add_theme_stylebox_override("focus", _style(Color("#FAF6EC"), _selected))
 
 
 func set_case_clue(clue: String) -> void:
@@ -113,8 +122,8 @@ func _apply_character_data() -> void:
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	name_label.text = SafeText.text(character_data.get("name"), tr("CHARACTER_UNKNOWN"))
 	var role := SafeText.text(character_data.get("role"), "SUSPECT").to_upper()
-	role_label.text = tr("CHARACTER_SUSPECT") if role != "VICTIM" else ""
-	role_label.visible = not _is_victim()
+	role_label.text = tr("CHARACTER_SUSPECT") if role != "VICTIM" else tr("CHARACTER_VICTIM")
+	role_label.visible = true
 	tooltip_text = SafeText.text(character_data.get("description"), "")
 
 
@@ -164,6 +173,7 @@ func _create_drag_preview() -> TextureRect:
 	preview.custom_minimum_size = Vector2(56, 56)
 	preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	preview.z_index = 4096
 	preview.z_as_relative = false
 	return preview
@@ -176,11 +186,17 @@ func _is_victim() -> bool:
 	)
 
 
-func _note_style() -> StyleBoxTexture:
-	return PIXEL_UI_STYLE.paper_panel(4.0)
-
-
-func _style(background: Color, selected: bool, _hovered: bool = false) -> StyleBoxTexture:
-	var style := PIXEL_UI_STYLE.wood_frame(5.0)
-	style.modulate_color = Color("#F4D898") if selected else background
+func _style(background: Color, selected: bool, hovered: bool = false) -> StyleBoxFlat:
+	var style := PIXEL_UI_STYLE.flat_panel(
+		Color("#F4D898") if selected else background,
+		5.0,
+		Color("#8C7A65"),
+		Vector2(2, 2)
+	)
+	style.set_border_width_all(1)
+	style.shadow_size = 1
+	style.shadow_color = Color("#8C7A65", 0.35)
+	style.anti_aliasing = false
+	if hovered and not selected:
+		style.bg_color = Color("#FCFAF5")
 	return style

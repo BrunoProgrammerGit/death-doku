@@ -582,10 +582,13 @@ func _test_case_library_nulls() -> void:
 	var case_list := library.get("_case_list") as GridContainer
 	var library_texts: Array[String] = []
 	TestSupport.collect_texts(case_list, library_texts)
+	var all_library_texts: Array[String] = []
+	TestSupport.collect_texts(library, all_library_texts)
 	TestSupport.check(
-		case_list.get_child_count() == 1
-		and library_texts.has("Misterio en la biblioteca"),
-		"CaseLibrary keeps the local demo visible when the server list is empty"
+		case_list.get_child_count() == 0
+		and not library_texts.has("Misterio en la biblioteca")
+		and all_library_texts.has(library.tr("UI_TUTORIAL")),
+		"CaseLibrary hides the local tutorial case but keeps its Tutorial button"
 	)
 	_api.case_library_loaded.emit([
 		{"title": null, "category": null, "difficulty": null, "rows": null, "columns": null},
@@ -600,7 +603,7 @@ func _test_case_library_nulls() -> void:
 		if value == library.tr("CASES_UNTITLED"):
 			has_untitled = true
 	TestSupport.check(has_untitled, "case without title shows CASES_UNTITLED")
-	TestSupport.check((library.get("_case_list") as GridContainer).get_child_count() == 3, "CaseLibrary renders server data alongside its local demo")
+	TestSupport.check((library.get("_case_list") as GridContainer).get_child_count() == 2, "CaseLibrary renders server data without adding the local tutorial")
 	TestSupport.assert_no_forbidden_text(library, "CaseLibrary never renders null")
 	await _drop(library)
 	await TestSupport.reset(self)
