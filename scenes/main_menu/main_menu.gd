@@ -3,9 +3,8 @@ extends Control
 const GOLD := Color("#94652A")
 const GOLD_DARK := Color("#71491E")
 const SURFACE := Color("#F8F3E8")
-const TEXT := Color("#222222")
-const MUTED := Color("#625E58")
-const RED := Color("#9C4640")
+const TEXT := Color("#1E1815")
+const MUTED := Color("#6E6259")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 const MENU_BUTTON_SIZE := Vector2(320, 54)
 const MENU_TITLE_SPACING := 36.0
@@ -42,7 +41,7 @@ func _build_interface() -> void:
 	var footer := Label.new()
 	footer.text = tr("MENU_FOOTER")
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	footer.add_theme_font_size_override("font_size", 11)
+	footer.add_theme_font_size_override("font_size", 12)
 	footer.add_theme_color_override("font_color", MUTED.darkened(0.15))
 	content.add_child(footer)
 
@@ -86,26 +85,21 @@ func _build_menu() -> VBoxContainer:
 	separator.custom_minimum_size.x = 130
 	menu.add_child(separator)
 
-	var play := _make_menu_button(tr("MENU_PLAY"), Color("#E6C98F"), Color("#432C00"))
+	var play := _make_menu_button(tr("MENU_PLAY"), Color("#E6C98F"))
 	play.pressed.connect(_start_game)
 	menu.add_child(play)
 	main_buttons.append(play)
 
-	for item in [
-		[tr("MENU_TIMED"), GOLD],
-		[tr("MENU_VERSUS"), RED],
-		[tr("MENU_OPTIONS"), MUTED]
-	]:
-		var button := _make_menu_button(item[0], SURFACE, TEXT)
-		button.add_theme_color_override("font_hover_color", item[1])
-		button.pressed.connect(_show_message.bind(item[0]))
+	for label_text in [tr("MENU_TIMED"), tr("MENU_VERSUS"), tr("MENU_OPTIONS")]:
+		var button := _make_menu_button(label_text, SURFACE)
+		button.pressed.connect(_show_message.bind(label_text))
 		menu.add_child(button)
 		main_buttons.append(button)
 
 	status_label = Label.new()
 	status_label.text = tr("MENU_STATUS_READY")
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status_label.add_theme_font_size_override("font_size", 10)
+	status_label.add_theme_font_size_override("font_size", 12)
 	status_label.add_theme_color_override("font_color", GOLD_DARK)
 	menu.add_child(status_label)
 	return menu
@@ -123,24 +117,28 @@ func _build_action_cluster() -> VBoxContainer:
 		var button := Button.new()
 		button.text = item
 		button.custom_minimum_size = Vector2(44, 44)
+		PIXEL_UI_STYLE.style_button(button)
 		button.add_theme_font_size_override("font_size", 20)
-		button.add_theme_color_override("font_color", TEXT)
-		button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(Color.WHITE))
-		button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
 		button.pressed.connect(_show_message.bind(item))
 		actions.add_child(button)
 	return actions
 
-func _make_menu_button(label_text: String, color: Color, font_color: Color) -> Button:
+func _make_menu_button(label_text: String, color: Color) -> Button:
 	var button := Button.new()
 	button.text = label_text
 	button.custom_minimum_size = MENU_BUTTON_SIZE
 	button.add_theme_font_size_override("font_size", 17)
-	button.add_theme_color_override("font_color", font_color)
-	button.add_theme_color_override("font_hover_color", GOLD)
+	button.add_theme_color_override("font_color", TEXT)
+	button.add_theme_color_override("font_hover_color", TEXT)
+	button.add_theme_color_override("font_pressed_color", TEXT)
+	button.add_theme_color_override("font_hover_pressed_color", TEXT)
+	button.add_theme_color_override("font_focus_color", TEXT)
+	button.add_theme_color_override("font_disabled_color", MUTED)
 	button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(color))
-	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#FFF0CF")))
-	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#E8D0A2")))
+	button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#EFE2C4")))
+	button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#DFCFA9"), true))
+	button.add_theme_stylebox_override("focus", PIXEL_UI_STYLE.button(color))
+	button.add_theme_stylebox_override("disabled", PIXEL_UI_STYLE.button(Color("#E8E2D6")))
 	return button
 
 func _start_game() -> void:

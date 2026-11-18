@@ -4,8 +4,17 @@ extends RefCounted
 const TEXTURE_SIZE := 48
 const BORDER_SIZE := 6
 const PAPER := Color("#F3EFE6")
-const INK := Color("#222222")
-const MUTED_INK := Color("#625E58")
+const PAPER_BUTTON := Color("#F7F1E3")
+const BUTTON_HOVER := Color("#EFE2C4")
+const BUTTON_PRESSED := Color("#DFCFA9")
+const TOGGLE_PRESSED := Color("#C86D3B")
+const PRIMARY_BUTTON := Color("#3D6B4F")
+const PRIMARY_HOVER := Color("#477B5C")
+const PRIMARY_PRESSED := Color("#2F523D")
+const INK := Color("#1E1815")
+const MUTED_INK := Color("#6E6259")
+const LIGHT_INK := Color("#FFFDF7")
+const BORDER_INK := Color("#2B211B")
 const ACCENT := Color("#94652A")
 const FONT: FontFile = preload("res://assets/fonts/PixelifySans.ttf")
 const BACKGROUND: Texture2D = preload("res://Imagenes/Fondo.png")
@@ -25,26 +34,84 @@ static func ui_theme() -> Theme:
 		pixel_theme.set_color("font_color", control_type, INK)
 		pixel_theme.set_font_size("font_size", control_type, 16)
 	for control_type in ["Button", "OptionButton", "CheckButton"]:
+		var is_toggle_control: bool = control_type == "CheckButton"
+		var pressed_font: Color = LIGHT_INK if is_toggle_control else INK
+		var pressed_background: Color = TOGGLE_PRESSED if is_toggle_control else BUTTON_PRESSED
 		pixel_theme.set_color("font_color", control_type, INK)
 		pixel_theme.set_color("font_hover_color", control_type, INK)
-		pixel_theme.set_color("font_pressed_color", control_type, INK)
+		pixel_theme.set_color("font_pressed_color", control_type, pressed_font)
+		pixel_theme.set_color("font_hover_pressed_color", control_type, pressed_font)
+		pixel_theme.set_color("font_focus_color", control_type, INK)
 		pixel_theme.set_color("font_disabled_color", control_type, MUTED_INK)
-		pixel_theme.set_font_size("font_size", control_type, 15)
-		pixel_theme.set_stylebox("normal", control_type, button(Color.WHITE))
-		pixel_theme.set_stylebox("hover", control_type, button(Color("#FFF0CF")))
-		pixel_theme.set_stylebox("pressed", control_type, button(Color("#E8D0A2")))
-		pixel_theme.set_stylebox("focus", control_type, button(Color.WHITE))
-		pixel_theme.set_stylebox("disabled", control_type, button(Color("#EEE8DA")))
+		pixel_theme.set_font_size("font_size", control_type, 13)
+		pixel_theme.set_stylebox("normal", control_type, button(PAPER_BUTTON))
+		pixel_theme.set_stylebox("hover", control_type, button(BUTTON_HOVER))
+		pixel_theme.set_stylebox("pressed", control_type, button(pressed_background, true))
+		pixel_theme.set_stylebox(
+			"hover_pressed",
+			control_type,
+			button(TOGGLE_PRESSED.darkened(0.08) if is_toggle_control else BUTTON_PRESSED, true)
+		)
+		pixel_theme.set_stylebox("focus", control_type, button(PAPER_BUTTON))
+		pixel_theme.set_stylebox("disabled", control_type, button(Color("#E8E2D6")))
+		pixel_theme.set_stylebox("disabled_pressed", control_type, button(Color("#D7C8B2"), true))
 	pixel_theme.set_color("font_color", "LineEdit", INK)
 	pixel_theme.set_color("font_placeholder_color", "LineEdit", MUTED_INK)
 	pixel_theme.set_color("caret_color", "LineEdit", ACCENT)
-	pixel_theme.set_font_size("font_size", "LineEdit", 15)
-	pixel_theme.set_stylebox("normal", "LineEdit", paper_panel(8.0))
-	pixel_theme.set_stylebox("focus", "LineEdit", paper_panel(8.0))
-	pixel_theme.set_stylebox("read_only", "LineEdit", paper_panel(8.0))
+	pixel_theme.set_font_size("font_size", "LineEdit", 13)
+	pixel_theme.set_stylebox("normal", "LineEdit", flat_panel(Color("#FFFDF9"), 8.0))
+	pixel_theme.set_stylebox(
+		"focus", "LineEdit", flat_panel(Color("#FBF5E9"), 8.0)
+	)
+	pixel_theme.set_stylebox("read_only", "LineEdit", flat_panel(Color("#F1ECE2"), 8.0))
 	pixel_theme.set_stylebox("panel", "PanelContainer", paper_panel(10.0))
 	_ui_theme = pixel_theme
 	return _ui_theme
+
+
+static func style_button(button_control: BaseButton, primary: bool = false) -> void:
+	var is_toggle := button_control.toggle_mode
+	var normal_background := PRIMARY_BUTTON if primary else PAPER_BUTTON
+	var hover_background := PRIMARY_HOVER if primary else BUTTON_HOVER
+	var pressed_background := BUTTON_PRESSED
+	var hover_pressed_background := BUTTON_PRESSED
+	if is_toggle:
+		pressed_background = TOGGLE_PRESSED
+		hover_pressed_background = TOGGLE_PRESSED.darkened(0.08)
+	elif primary:
+		pressed_background = PRIMARY_PRESSED
+		hover_pressed_background = PRIMARY_PRESSED
+	var pressed_font := LIGHT_INK if is_toggle or primary else INK
+	var border_color := Color("#1E2E24") if primary else BORDER_INK
+	button_control.add_theme_color_override(
+		"font_color", LIGHT_INK if primary else INK
+	)
+	button_control.add_theme_color_override("font_hover_color", LIGHT_INK if primary else INK)
+	button_control.add_theme_color_override("font_pressed_color", pressed_font)
+	button_control.add_theme_color_override("font_hover_pressed_color", pressed_font)
+	button_control.add_theme_color_override("font_focus_color", LIGHT_INK if primary else INK)
+	button_control.add_theme_color_override("font_disabled_color", MUTED_INK)
+	button_control.add_theme_stylebox_override(
+		"normal", button(normal_background, false, border_color)
+	)
+	button_control.add_theme_stylebox_override(
+		"hover", button(hover_background, false, border_color)
+	)
+	button_control.add_theme_stylebox_override(
+		"pressed", button(pressed_background, true, border_color)
+	)
+	button_control.add_theme_stylebox_override(
+		"hover_pressed", button(hover_pressed_background, true, border_color)
+	)
+	button_control.add_theme_stylebox_override(
+		"focus", button(normal_background, false, border_color)
+	)
+	button_control.add_theme_stylebox_override(
+		"disabled", button(Color("#E8E2D6"), false, border_color)
+	)
+	button_control.add_theme_stylebox_override(
+		"disabled_pressed", button(Color("#D7C8B2"), true, border_color)
+	)
 
 
 static func apply_theme(root: Control) -> void:
@@ -60,7 +127,7 @@ static func add_background(
 	background.texture = BACKGROUND
 	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	background.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	background.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(background)
@@ -97,12 +164,35 @@ static func wood_frame(content_margin: float = 12.0) -> StyleBoxTexture:
 	return _panel_style(_texture(true), content_margin)
 
 
-static func button(background: Color) -> StyleBoxTexture:
-	var style := paper_panel(10.0)
-	style.modulate_color = background
-	style.content_margin_top = 5.0
-	style.content_margin_bottom = 5.0
-	return style
+static func button(
+	background: Color, pressed: bool = false, border_color: Color = BORDER_INK
+) -> StyleBoxFlat:
+	var button_style := flat_panel(background, 10.0, border_color, Vector2(2, 2))
+	button_style.content_margin_top = 7.0 if pressed else 5.0
+	button_style.content_margin_bottom = 5.0
+	return button_style
+
+
+static func flat_panel(
+	background: Color,
+	content_margin: float = 8.0,
+	border_color: Color = BORDER_INK,
+	shadow_offset: Vector2 = Vector2(3, 3)
+) -> StyleBoxFlat:
+	var flat_style := StyleBoxFlat.new()
+	flat_style.bg_color = background
+	flat_style.border_color = border_color
+	flat_style.set_border_width_all(2)
+	flat_style.set_corner_radius_all(0)
+	flat_style.anti_aliasing = false
+	flat_style.shadow_size = 0
+	flat_style.shadow_offset = shadow_offset
+	flat_style.shadow_color = Color(BORDER_INK, 0.35)
+	flat_style.content_margin_left = content_margin
+	flat_style.content_margin_right = content_margin
+	flat_style.content_margin_top = content_margin
+	flat_style.content_margin_bottom = content_margin
+	return flat_style
 
 
 static func _panel_style(texture: Texture2D, content_margin: float) -> StyleBoxTexture:
