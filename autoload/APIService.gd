@@ -58,6 +58,7 @@ signal versus_match_created(match_data: Dictionary)
 signal versus_match_joined(match_data: Dictionary)
 signal versus_progress_received(progress: Dictionary)
 signal versus_result_received(result: Dictionary)
+signal match_saga_status_received(status: Dictionary)
 
 signal profile_loaded(profile: Dictionary)
 signal profile_stats_loaded(stats: Dictionary)
@@ -894,6 +895,10 @@ func submit_versus_solution(match_id: String, payload: Dictionary) -> void:
 	_submit_versus_solution_async(match_id.strip_edges(), payload)
 
 
+func load_match_saga_status(match_id: String) -> void:
+	_load_match_saga_status_async(match_id.strip_edges())
+
+
 func _start_timed_match_async(case_id: String, time_limit_seconds: int) -> void:
 	if case_id.is_empty() or time_limit_seconds < 60 or time_limit_seconds > 3600:
 		api_error.emit(400, "BAD_REQUEST")
@@ -1025,6 +1030,30 @@ func _submit_versus_solution_async(match_id: String, payload: Dictionary) -> voi
 		api_error.emit(502, "INVALID_RESPONSE")
 		return
 	versus_result_received.emit(data)
+
+
+func _load_match_saga_status_async(match_id: String) -> void:
+	if match_id.is_empty():
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_GET,
+		"/partidas/matches/" + match_id.uri_encode() + "/saga",
+		{}, null, "detail"
+	)
+	if _match_request_failed(result):
+		return
+	var data: Variant = result.get("data", null)
+	if (
+		not data is Dictionary
+		or SafeText.text(data.get("matchId"), "") != match_id
+		or not ["PENDING", "CONFIRMED", "CANCELLED"].has(
+			SafeText.text(data.get("status"), "").to_upper()
+		)
+	):
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	match_saga_status_received.emit(data)
 
 
 func _valid_solution_payload(payload: Dictionary) -> bool:

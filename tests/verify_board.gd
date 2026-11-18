@@ -583,29 +583,32 @@ func _test_board_dimensions() -> void:
 			compact_buttons = false
 	TestSupport.check(compact_buttons, "action buttons remain compact and do not stretch across panels")
 	var case_content := (_board.get("_side_panel") as PanelContainer).get_child(0) as VBoxContainer
-	var suspect_tab := case_content.get_child(0) as Label
-	var suspect_tab_style := suspect_tab.get_theme_stylebox("normal") as StyleBoxFlat
+	var case_header := case_content.get_child(0) as HBoxContainer
+	var case_title_label := case_header.get_child(0) as Label
+	var side_panel_style := (_board.get("_side_panel") as PanelContainer).get_theme_stylebox("panel") as StyleBoxFlat
 	var board_header := (
 		(_board.get("_board_panel") as PanelContainer).get_child(0).get_child(0).get_child(0)
 		as HBoxContainer
 	)
-	var scene_label := board_header.get_child(0) as Label
-	var tool_row := board_header.get_child(2) as HBoxContainer
+	var header_spacer := board_header.get_child(0) as Control
+	var tool_row := board_header.get_child(1) as HBoxContainer
 	var side_texts := _texts([case_content])
 	var occupiable_scroll := (_board.get("_occupiable_legend") as HFlowContainer).get_parent() as ScrollContainer
 	var blocked_scroll := (_board.get("_non_occupiable_legend") as HFlowContainer).get_parent() as ScrollContainer
 	var solid_background := _board.get_child(0) as ColorRect
 	TestSupport.check(
 		solid_background.color == Color("#DCD6C8")
-		and suspect_tab_style.bg_color == Color("#E6C792")
-		and suspect_tab_style.shadow_offset == Vector2(3, 3)
-		and not suspect_tab_style.anti_aliasing
-		and side_texts.count("SOSPECHOSOS") == 1
+		and side_panel_style.bg_color == Color("#EFE5CE")
+		and side_panel_style.shadow_offset == Vector2(3, 3)
+		and not side_panel_style.anti_aliasing
+		and not case_title_label.text.is_empty()
+		and side_texts.count(_board.tr("BOARD_CHARACTERS")) == 1
+		and side_texts.count(_board.tr("BOARD_CLUES")) == 1
 		and not side_texts.has("EXPEDIENTE")
 		and not side_texts.has(_board.tr("BOARD_CASE_FILE"))
 		and (_board.get("_folder_case_metadata") as Label).text.contains("×")
-		and scene_label.text == "ESCENA DEL CRIMEN"
-		and (scene_label.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Color("#DFBE84")
+		and header_spacer.size_flags_horizontal == Control.SIZE_EXPAND_FILL
+		and tool_row.size_flags_vertical == Control.SIZE_SHRINK_CENTER
 		and tool_row.get_child(0).name == "xToolButton"
 		and tool_row.get_child(1).name == "eraserToolButton"
 		and tool_row.get_child(2).name == "draftToolButton"
@@ -613,7 +616,7 @@ func _test_board_dimensions() -> void:
 		and case_content.get_theme_constant("separation") == 4
 		and occupiable_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED
 		and blocked_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED,
-		"folder tabs, compact right-aligned tools, close spacing and wrapping legend match the dossier layout"
+		"case header, evidence sections, right-aligned compact tools and wrapping legend match the board layout"
 	)
 	for dimensions: Vector2i in [Vector2i(3, 3), Vector2i(9, 9), Vector2i(6, 8)]:
 		var dto := _make_case("dimensions-%d-%d" % [dimensions.x, dimensions.y], dimensions.x, dimensions.y)
