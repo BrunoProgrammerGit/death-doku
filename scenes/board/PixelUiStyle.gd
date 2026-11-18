@@ -18,6 +18,7 @@ const BORDER_INK := Color("#2B211B")
 const ACCENT := Color("#94652A")
 const FONT: FontFile = preload("res://assets/fonts/PixelifySans.ttf")
 const BACKGROUND: Texture2D = preload("res://Imagenes/Fondo.png")
+const BACKGROUND_ANIMATION_SHADER: Shader = preload("res://scenes/board/AnimatedBackground.gdshader")
 
 static var _paper_texture: ImageTexture
 static var _wood_texture: ImageTexture
@@ -120,7 +121,10 @@ static func apply_theme(root: Control) -> void:
 
 
 static func add_background(
-	root: Control, tint_alpha: float = 0.36, draw_frame: bool = true
+	root: Control,
+	tint_alpha: float = 0.36,
+	draw_frame: bool = true,
+	animate_ambient: bool = false
 ) -> void:
 	var background := TextureRect.new()
 	background.name = "PixelUiBackground"
@@ -130,7 +134,15 @@ static func add_background(
 	background.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if animate_ambient:
+		var background_material := ShaderMaterial.new()
+		background_material.shader = BACKGROUND_ANIMATION_SHADER
+		background_material.set_shader_parameter("flicker_intensity", 0.0)
+		background.material = background_material
 	root.add_child(background)
+
+	if animate_ambient:
+		_add_background_atmosphere(root)
 
 	if tint_alpha > 0.0:
 		var tint := ColorRect.new()
@@ -154,6 +166,56 @@ static func add_background(
 		frame.add_theme_stylebox_override("panel", frame_style)
 		frame.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		root.add_child(frame)
+
+
+static func add_shadow_overlay(root: Control) -> void:
+	var overlay := ColorRect.new()
+	overlay.name = "PixelUiLampShadowOverlay"
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.z_index = 20
+	var overlay_material := ShaderMaterial.new()
+	overlay_material.shader = BACKGROUND_ANIMATION_SHADER
+	overlay_material.set_shader_parameter("shadow_overlay_mode", true)
+	overlay.material = overlay_material
+	root.add_child(overlay)
+
+
+static func _add_background_atmosphere(root: Control) -> void:
+	var dust := GPUParticles2D.new()
+	dust.name = "BackgroundDust"
+	dust.amount = 18
+	dust.lifetime = 5.0
+	dust.position = root.size * Vector2(0.27, 0.20)
+	var dust_material := ParticleProcessMaterial.new()
+	dust_material.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	dust_material.emission_box_extents = Vector3(root.size.x * 0.12, root.size.y * 0.10, 0.0)
+	dust_material.direction = Vector3(0.0, 1.0, 0.0)
+	dust_material.spread = 12.0
+	dust_material.gravity = Vector3(0.0, 2.0, 0.0)
+	dust_material.initial_velocity_min = 0.5
+	dust_material.initial_velocity_max = 2.0
+	dust_material.scale_min = 0.75
+	dust_material.scale_max = 1.25
+	dust_material.color = Color(1.0, 0.91, 0.69, 0.32)
+	dust.process_material = dust_material
+	var dust_image := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	dust_image.fill(Color.WHITE)
+	dust.texture = ImageTexture.create_from_image(dust_image)
+	dust.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	root.add_child(dust)
+	_update_background_atmosphere_layout(root, dust, dust_material)
+	root.resized.connect(
+		_update_background_atmosphere_layout.bind(root, dust, dust_material)
+	)
+
+static func _update_background_atmosphere_layout(
+	root: Control,
+	dust: GPUParticles2D,
+	dust_material: ParticleProcessMaterial
+) -> void:
+	dust.position = root.size * Vector2(0.27, 0.20)
+	dust_material.emission_box_extents = Vector3(root.size.x * 0.12, root.size.y * 0.10, 0.0)
 
 
 static func paper_panel(content_margin: float = 12.0) -> StyleBoxTexture:

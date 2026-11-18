@@ -6,7 +6,7 @@ const SURFACE := Color("#F8F3E8")
 const TEXT := Color("#1E1815")
 const MUTED := Color("#6E6259")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
-const MENU_BUTTON_SIZE := Vector2(320, 54)
+const MENU_BUTTON_SIZE := Vector2(250, 50)
 const MENU_TITLE_SPACING := 36.0
 
 var status_label: Label
@@ -18,7 +18,7 @@ func _ready() -> void:
 	call_deferred("_animate_main_buttons")
 
 func _build_interface() -> void:
-	PIXEL_UI_STYLE.add_background(self, 0.0, false)
+	PIXEL_UI_STYLE.add_background(self, 0.0, false, true)
 
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -46,6 +46,7 @@ func _build_interface() -> void:
 	content.add_child(footer)
 
 	add_child(_build_action_cluster())
+	PIXEL_UI_STYLE.add_shadow_overlay(self)
 
 func _build_menu() -> VBoxContainer:
 	var menu := VBoxContainer.new()
@@ -77,7 +78,7 @@ func _build_menu() -> VBoxContainer:
 	subtitle.text = "LOGIC DEDUCTION MYSTERY"
 	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	subtitle.add_theme_font_size_override("font_size", 12)
-	subtitle.add_theme_color_override("font_color", MUTED)
+	subtitle.add_theme_color_override("font_color", SURFACE)
 	menu.add_child(subtitle)
 
 	var separator := HSeparator.new()
@@ -96,12 +97,6 @@ func _build_menu() -> VBoxContainer:
 		menu.add_child(button)
 		main_buttons.append(button)
 
-	status_label = Label.new()
-	status_label.text = tr("MENU_STATUS_READY")
-	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	status_label.add_theme_font_size_override("font_size", 12)
-	status_label.add_theme_color_override("font_color", GOLD_DARK)
-	menu.add_child(status_label)
 	return menu
 
 func _build_action_cluster() -> VBoxContainer:
