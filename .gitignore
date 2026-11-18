@@ -1,6 +1,7 @@
 # Godot 4+ specific ignores
 .godot/
 /android/
+/export/
 
 # Removed local SQLite addon and its scripts
 /addons/godot-sqlite/
