@@ -159,8 +159,9 @@ func _make_menu_button(label_text: String, color: Color) -> Button:
 	return button
 
 func _start_game() -> void:
-	status_label.text = tr("MENU_OPENING_BOARD")
-	get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
+	var change_error := get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
+	if change_error != OK:
+		push_error("Could not open the case library scene: %s" % error_string(change_error))
 
 func _show_message(message: String) -> void:
 	if status_label:
