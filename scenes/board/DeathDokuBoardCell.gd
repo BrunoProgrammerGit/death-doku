@@ -46,6 +46,7 @@ var _character_badge: PanelContainer
 var _character_initial: Label
 var _candidate_grid: GridContainer
 var _empty_mark_label: Label
+var _tutorial_check_label: Label
 
 
 func _ready() -> void:
@@ -55,6 +56,7 @@ func _ready() -> void:
 	_apply_visuals(_object_texture)
 	_apply_state()
 	_update_grid_overlay()
+	resized.connect(_update_candidate_layout)
 
 
 func configure(
@@ -96,7 +98,14 @@ func set_character(character_id_value: String, character_name: String) -> void:
 func clear_character() -> void:
 	character_id = ""
 	_character_name = ""
+	set_tutorial_checked(false)
 	_apply_state()
+
+
+func set_tutorial_checked(checked: bool) -> void:
+	if not is_instance_valid(_tutorial_check_label):
+		return
+	_tutorial_check_label.visible = checked
 
 
 func add_candidate_mark(initial: String) -> bool:
@@ -204,16 +213,37 @@ func _build_ui() -> void:
 	_empty_mark_label = Label.new()
 	_empty_mark_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_empty_mark_label.text = "X"
+	_empty_mark_label.offset_left = 5
+	_empty_mark_label.offset_top = 5
+	_empty_mark_label.offset_right = -5
+	_empty_mark_label.offset_bottom = -5
 	_empty_mark_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_empty_mark_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_empty_mark_label.add_theme_font_size_override("font_size", 25)
-	_empty_mark_label.add_theme_color_override("font_color", Color("#C94D48"))
-	_empty_mark_label.add_theme_color_override("font_outline_color", Color.WHITE)
+	_empty_mark_label.add_theme_color_override("font_color", Color("#8C1D18"))
+	_empty_mark_label.add_theme_color_override("font_outline_color", Color("#E03C31"))
 	_empty_mark_label.add_theme_constant_override("outline_size", 2)
 	_empty_mark_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_empty_mark_label.visible = false
 	_empty_mark_label.z_index = 10
 	_cell_content.add_child(_empty_mark_label)
+	_tutorial_check_label = Label.new()
+	_tutorial_check_label.text = "✓"
+	_tutorial_check_label.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_tutorial_check_label.offset_left = -22
+	_tutorial_check_label.offset_top = 1
+	_tutorial_check_label.offset_right = -2
+	_tutorial_check_label.offset_bottom = 22
+	_tutorial_check_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_tutorial_check_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_tutorial_check_label.add_theme_font_size_override("font_size", 17)
+	_tutorial_check_label.add_theme_color_override("font_color", Color("#2E7D32"))
+	_tutorial_check_label.add_theme_color_override("font_outline_color", Color("#FFFDF7"))
+	_tutorial_check_label.add_theme_constant_override("outline_size", 2)
+	_tutorial_check_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_tutorial_check_label.visible = false
+	_tutorial_check_label.z_index = 12
+	_cell_content.add_child(_tutorial_check_label)
 	_object_name_label = Label.new()
 	_object_name_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_object_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -261,11 +291,17 @@ func _refresh_candidate_marks() -> void:
 		return
 	while _candidate_grid.get_child_count() < _candidates.length():
 		var mark_label := Label.new()
-		mark_label.custom_minimum_size = Vector2(13, 13)
 		mark_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		mark_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		mark_label.add_theme_font_size_override("font_size", 11)
 		mark_label.add_theme_color_override("font_color", INK)
+		mark_label.add_theme_color_override("font_outline_color", Color("#FFFDF7"))
+		mark_label.add_theme_constant_override("outline_size", 1)
+		var candidate_style := PIXEL_UI_STYLE.flat_panel(
+			Color("#FFFDF7", 0.9), 0.0, Color("#2B211B"), Vector2.ZERO
+		)
+		candidate_style.set_border_width_all(1)
+		candidate_style.shadow_size = 0
+		mark_label.add_theme_stylebox_override("normal", candidate_style)
 		mark_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_candidate_grid.add_child(mark_label)
 	for index in _candidate_grid.get_child_count():
@@ -273,6 +309,26 @@ func _refresh_candidate_marks() -> void:
 		mark_label.visible = index < _candidates.length()
 		if mark_label.visible:
 			mark_label.text = _candidates.substr(index, 1)
+	_update_candidate_layout()
+
+
+func _update_candidate_layout() -> void:
+	if not is_instance_valid(_candidate_grid):
+		return
+	var side := minf(size.x, size.y)
+	if side <= 0.0:
+		return
+	var margin := maxf(2.0, side * 0.05)
+	var grid_side := side - margin * 2.0
+	var slot_side := grid_side / 3.0
+	_candidate_grid.position = Vector2(margin, margin)
+	_candidate_grid.size = Vector2(grid_side, grid_side)
+	for child in _candidate_grid.get_children():
+		var mark_label := child as Label
+		mark_label.custom_minimum_size = Vector2(slot_side, slot_side)
+		mark_label.add_theme_font_size_override(
+			"font_size", maxi(14, roundi(side * 0.28))
+		)
 
 
 func _refresh_empty_mark() -> void:

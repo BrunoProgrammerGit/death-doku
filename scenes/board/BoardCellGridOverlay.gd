@@ -5,8 +5,8 @@ const GRID_LINE_WIDTH := 1.0
 const WALL_OUTLINE_COLOR := Color("#493323")
 const WALL_FACE_COLOR := Color("#A87949")
 const WALL_HIGHLIGHT_COLOR := Color("#E0B97E")
-const WALL_LINE_WIDTH := 7.0
-const WALL_FACE_WIDTH := 4.0
+const WALL_LINE_WIDTH := 4.0
+const WALL_FACE_WIDTH := 2.0
 
 var wall_sides: Array[String] = []
 
@@ -46,7 +46,7 @@ func _draw_pixel_wall(start: Vector2, finish: Vector2, horizontal: bool) -> void
 	var midpoint := (start + finish) / 2.0
 	if horizontal:
 		draw_rect(
-			Rect2(Vector2(midpoint.x - 1, start.y - 3), Vector2(2, 7)),
+			Rect2(Vector2(midpoint.x - 1, start.y - 2), Vector2(2, 5)),
 			WALL_OUTLINE_COLOR
 		)
 		draw_rect(
@@ -55,7 +55,7 @@ func _draw_pixel_wall(start: Vector2, finish: Vector2, horizontal: bool) -> void
 		)
 	else:
 		draw_rect(
-			Rect2(Vector2(start.x - 3, midpoint.y - 1), Vector2(7, 2)),
+			Rect2(Vector2(start.x - 2, midpoint.y - 1), Vector2(5, 2)),
 			WALL_OUTLINE_COLOR
 		)
 		draw_rect(

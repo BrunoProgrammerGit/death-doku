@@ -101,5 +101,15 @@
     {"id": "demo-mateo-1", "scope": "CHARACTER", "characterId": "demo-mateo", "text": "Estaba junto a una mesa."},
     {"id": "demo-sara-1", "scope": "CHARACTER", "characterId": "demo-sara", "text": "Estaba junto a una planta."},
     {"id": "demo-diego-1", "scope": "CHARACTER", "characterId": "demo-diego", "text": "Estaba junto a una estantería."}
-  ]
+  ],
+  "solution": {
+    "positions": [
+      {"characterId": "demo-lucia", "x": 2, "y": 2},
+      {"characterId": "demo-mateo", "x": 0, "y": 1},
+      {"characterId": "demo-sara", "x": 1, "y": 4},
+      {"characterId": "demo-diego", "x": 3, "y": 0},
+      {"characterId": "demo-valeria", "x": 4, "y": 3}
+    ],
+    "murderer_id": "demo-diego"
+  }
 }

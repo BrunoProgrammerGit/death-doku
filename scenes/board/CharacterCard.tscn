@@ -11,7 +11,7 @@
 [ext_resource type="Script" path="res://scenes/board/CharacterCard.gd" id="1_card"]
 
 [node name="CharacterCard" type="Button"]
-custom_minimum_size = Vector2(118, 194)
+custom_minimum_size = Vector2(112, 166)
 size_flags_horizontal = 3
 script = ExtResource("1_card")
 
@@ -32,7 +32,7 @@ layout_mode = 2
 theme_override_constants/separation = 4
 
 [node name="Portrait" type="TextureRect" parent="Margin/Content"]
-custom_minimum_size = Vector2(68, 68)
+custom_minimum_size = Vector2(64, 64)
 layout_mode = 2
 size_flags_horizontal = 4
 expand_mode = 1
@@ -46,10 +46,10 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme_override_colors/font_color = Color(0.82, 0.12, 0.12, 0.92)
-theme_override_colors/font_outline_color = Color(1, 1, 1, 0.95)
+theme_override_colors/font_color = Color(0.85, 0.17, 0.14, 1)
+theme_override_colors/font_outline_color = Color(1, 0.99, 0.96, 1)
 theme_override_constants/outline_size = 4
-theme_override_font_sizes/font_size = 56
+theme_override_font_sizes/font_size = 42
 horizontal_alignment = 1
 vertical_alignment = 1
 text = "X"
@@ -73,7 +73,7 @@ horizontal_alignment = 1
 text = "Sospechoso"
 
 [node name="Clue" type="MarginContainer" parent="Margin/Content"]
-custom_minimum_size = Vector2(0, 56)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/margin_left = 2
@@ -89,7 +89,7 @@ text = "No hay indicios disponibles."
 
 [node name="VictimNote" type="MarginContainer" parent="Margin/Content"]
 visible = false
-custom_minimum_size = Vector2(0, 52)
+custom_minimum_size = Vector2(0, 34)
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_constants/margin_left = 2

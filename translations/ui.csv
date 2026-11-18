@@ -110,11 +110,16 @@ BOARD_WAITING_FOR_OPPONENT,Esperando que se una un rival...,Waiting for an oppon
 BOARD_XP_BONUS,XP obtenida,XP earned
 BOARD_TABLE_OBJECT,Mesa,Table
 BOARD_CARPET_OBJECT,Alfombra,Rug
+BOARD_TUTORIAL_PROGRESS,"Posiciones correctas: %d de %d.","Correct placements: %d of %d."
 TUTORIAL_TITLE,Tutorial,Tutorial
 TUTORIAL_STEP,Paso,Step
 TUTORIAL_NEXT,Siguiente,Next
 TUTORIAL_FINISH,Finalizar,Finish
 TUTORIAL_SKIP,Saltar tutorial,Skip tutorial
+TUTORIAL_SOLUTION_INVALID,La solución local del tutorial no es válida.,The tutorial's local solution is invalid.
+TUTORIAL_COMPLETE_TITLE,¡Caso resuelto!,Case solved!
+TUTORIAL_COMPLETE_STATUS,Tutorial completado. Deducción correcta.,Tutorial complete. Correct deduction.
+TUTORIAL_RESULT_CULPRIT,Culpable,Culprit
 TUTORIAL_WELCOME,"¡Bienvenido al caso de entrenamiento! Tu objetivo es deducir en qué casilla exacta estaba cada personaje. Recuerda la regla de oro: el asesino estuvo a solas en una habitación con la víctima.","Welcome to the training case! Your goal is to deduce the exact cell where each character was. Remember the golden rule: the murderer was alone in a room with the victim."
 TUTORIAL_BOARD,"Las líneas gruesas dividen las habitaciones. Solo puedes colocar personajes en casillas vacías o elementos ocupables (como alfombras o sillas). Los muebles no ocupables (mesas, estanterías, plantas) nunca pueden ser ocupados ni llevan X.","Thick lines divide the rooms. You can only place characters on empty cells or occupiable items (such as rugs or chairs). Non-occupiable furniture (tables, bookcases, plants) can never be occupied or marked with X."
 TUTORIAL_CLUES,"Lee con atención la pista de cada sospechoso y las evidencias generales. La Víctima no tiene pista porque ocupará automáticamente la última posición libre.","Carefully read each suspect's clue and the general evidence. The Victim has no clue because she automatically occupies the last free position."
@@ -154,7 +159,8 @@ CHARACTER_SUSPECT,Sospechoso,Suspect
 CHARACTER_UNKNOWN,Personaje desconocido,Unknown character
 CHARACTER_VICTIM,Víctima,Victim
 ERROR_SESSION_EXPIRED,Tu sesión venció. Inicia sesión nuevamente.,Your session expired. Please sign in again.
-OFFLINE_DEMO_STATUS,Demostración sin conexión · Explora los casos localmente.,Offline demo · Explore the cases locally.
+OFFLINE_DEMO_STATUS,Modo Tutorial · Caso de entrenamiento,Tutorial Mode · Training Case
+UI_CLOSE,Cerrar,Close
 OFFLINE_TIMED_STATUS,Contrarreloj local iniciada. El resultado no se enviará al servidor.,Offline time trial started. Your result will not be sent to the server.
 OFFLINE_VERSUS_UNAVAILABLE,El modo versus necesita conexión al servidor. Puedes seguir jugando localmente.,Versus mode needs a server connection. You can still play locally.
 PROFILE_ACHIEVEMENT,Logro,Achievement

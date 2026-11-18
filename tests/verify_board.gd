@@ -26,6 +26,7 @@ func _run() -> void:
 	_test_updated_visual_assets()
 	await _test_case_folder_transition()
 	await _test_offline_demo_case_fallback()
+	await _test_tutorial_validation()
 	await _test_board_dimensions()
 	await _test_case_visuals_and_interaction()
 	await _test_object_legend_deduplication()
@@ -130,7 +131,7 @@ func _test_offline_demo_case_fallback() -> void:
 	await process_frame
 	TestSupport.check(
 		(_board.get("_status") as Label).text == _board.tr("OFFLINE_DEMO_STATUS"),
-		"local demo case is clearly marked as offline"
+		"local training case is clearly marked as a tutorial"
 	)
 	for _frame in 180:
 		if _board.get_node_or_null("TutorialOverlay") != null:
@@ -214,11 +215,17 @@ func _test_offline_demo_case_fallback() -> void:
 		demo_character.portrait.visible and demo_character.portrait.texture != null,
 		"local demo character card shows its portrait"
 	)
+	var card_style := demo_character.get_theme_stylebox("normal") as StyleBoxFlat
 	TestSupport.check(
-		demo_character.get_theme_stylebox("normal") is StyleBoxTexture
+		card_style.bg_color == Color("#FAF6EC")
+		and card_style.border_color == Color("#8C7A65")
+		and card_style.border_width_left == 1
+		and card_style.shadow_offset == Vector2(2, 2)
+		and not card_style.anti_aliasing
 		and demo_character.portrait.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
-		and demo_character.custom_minimum_size.y >= 194.0,
-		"character cards use pixel-wood frames and crisp portrait scaling"
+		and demo_character.custom_minimum_size.y >= 166.0
+		and not demo_character.clue_label.has_theme_stylebox_override("normal"),
+		"character portrait, role and clue share one compact cream Polaroid card"
 	)
 	TestSupport.check(
 		demo_character.clue_panel is MarginContainer
@@ -249,7 +256,7 @@ func _test_offline_demo_case_fallback() -> void:
 			break
 	var victim_data: Dictionary = victim_card.get("character_data")
 	TestSupport.check(
-		victim_data.get("name") == "Valeria Ríos"
+		victim_data.get("name") == "Valeria"
 		and victim_data.get("role") == "VICTIM"
 		and victim_data.get("is_victim") == true,
 		"local demo includes Valeria as a named victim character"
@@ -258,8 +265,10 @@ func _test_offline_demo_case_fallback() -> void:
 		not victim_card.clue_panel.visible
 		and victim_card.victim_note_panel.visible
 		and victim_card.victim_mark.visible
+		and victim_card.role_label.visible
+		and victim_card.role_label.text == _board.tr("CHARACTER_VICTIM")
 		and victim_card.victim_note_label.text == "La Víctima. Ocupa la última posición libre.",
-		"victim card shows an X and placement note without any clue panel"
+		"victim card shows its role, X and placement note without a clue panel"
 	)
 	var victim_cell := _cell_at(1, 0) as DeathDokuBoardCell
 	var victim_id := str(victim_data.get("id", ""))
@@ -284,15 +293,16 @@ func _test_offline_demo_case_fallback() -> void:
 		and study_label != null and study_label.text == "SALA DE ESTUDIO",
 		"all room names are rendered as compact map overlays"
 	)
-	var room_label_style: StyleBoxTexture
+	var room_label_style: StyleBoxFlat
 	if library_label != null:
-		room_label_style = library_label.get_theme_stylebox("normal") as StyleBoxTexture
+		room_label_style = library_label.get_theme_stylebox("normal") as StyleBoxFlat
 	TestSupport.check(
 		room_label_style != null
-		and room_label_style.texture != null
-		and room_label_style.texture_margin_left == 6.0
+		and room_label_style.bg_color == Color.WHITE
+		and room_label_style.border_width_left == 1
+		and not room_label_style.anti_aliasing
 		and library_label.size.x < demo_overlay.size.x * 0.75,
-		"room name uses a compact pixel-paper label rather than a full-width bar"
+		"room name uses a compact white pixel-art pill rather than a full-width bar"
 	)
 	var shelf_cell := _cell_at(0, 0) as DeathDokuBoardCell
 	var library_color := (shelf_cell.get_theme_stylebox("panel") as StyleBoxFlat).bg_color
@@ -352,6 +362,84 @@ func _test_offline_demo_case_fallback() -> void:
 	_api.set("offline_mode", was_offline)
 
 
+func _test_tutorial_validation() -> void:
+	var demo := OfflineDemoCase.load_document()
+	demo["offlineDemo"] = true
+	demo["localTutorial"] = true
+	var was_offline := bool(_api.get("offline_mode"))
+	var previous_mode := str(_api.get("selected_mode"))
+	_api.set("offline_mode", false)
+	_api.set("selected_mode", "classic")
+	_api.set("selected_case", demo)
+	await TestSupport.reset(self)
+	var old_positions := _board.get("_position_state") as RefCounted
+	old_positions.call("configure", "before-tutorial-validation", 5, 5, {})
+	_board.set("_rendered_case_id", "")
+	await _show_case(demo)
+
+	var solution: Dictionary = demo.get("solution", {})
+	var expected: Array = solution.get("positions", [])
+	for index in range(expected.size() - 1):
+		var position: Dictionary = expected[index]
+		var character: Dictionary = _board.call(
+			"_character_by_id", str(position.get("characterId", ""))
+		)
+		var cell := _cell_at(int(position["x"]), int(position["y"])) as DeathDokuBoardCell
+		TestSupport.check(
+			_board.call("assign_character", cell, character),
+			"tutorial solution accepts the correct position for %s" % character.get("name", "")
+		)
+	_board.call("_validate_solution")
+	var correct_checks := 0
+	for index in range(expected.size() - 1):
+		var position: Dictionary = expected[index]
+		var cell := _cell_at(int(position["x"]), int(position["y"])) as DeathDokuBoardCell
+		if bool((cell.get("_tutorial_check_label") as Label).visible):
+			correct_checks += 1
+	TestSupport.check(
+		(_board.get("_status") as Label).text
+		== (_board.tr("BOARD_TUTORIAL_PROGRESS") % [expected.size() - 1, expected.size()])
+		and correct_checks == expected.size() - 1,
+		"tutorial validation displays progressive checks without requiring backend validation"
+	)
+
+	var last_position: Dictionary = expected[expected.size() - 1]
+	var last_character: Dictionary = _board.call(
+		"_character_by_id", str(last_position.get("characterId", ""))
+	)
+	var last_cell := _cell_at(int(last_position["x"]), int(last_position["y"])) as DeathDokuBoardCell
+	TestSupport.check(
+		_board.call("assign_character", last_cell, last_character),
+		"tutorial accepts the final character in its solution cell"
+	)
+	_board.call("_validate_solution")
+	var completion_dialog := _board.get("_tutorial_result_dialog") as Window
+	var result_texts := _texts([completion_dialog]) if completion_dialog != null else []
+	var state: Dictionary = await TestSupport.stub_state(self)
+	var requests: Array = state.get("requests", [])
+	var sent_validation_request := false
+	for request: Dictionary in requests:
+		var path := str(request.get("path", ""))
+		if path.contains("validate") or path.contains("attempt") or path.contains("solution"):
+			sent_validation_request = true
+	TestSupport.check(
+		bool(_board.get("_tutorial_completed"))
+		and bool((_board.get("case_data") as Dictionary).get("tutorialCompleted", false))
+		and completion_dialog != null
+		and result_texts.has("Diego")
+		and result_texts.has("Valeria")
+		and _count_texture_rects(completion_dialog) == 2
+		and not sent_validation_request,
+		"solved tutorial reveals culprit and victim portraits locally and marks the tutorial complete"
+	)
+	if completion_dialog != null:
+		completion_dialog.queue_free()
+	_board.set("_tutorial_result_dialog", null)
+	_board.set("_result_open", false)
+	_api.set("offline_mode", was_offline)
+	_api.set("selected_mode", previous_mode)
+
+
 func _test_board_dimensions() -> void:
 	var layout := _board.get("_board_layout") as GridContainer
 	var side_content := (_board.get("_side_panel") as PanelContainer).get_child(0) as VBoxContainer
@@ -385,17 +473,41 @@ func _test_board_dimensions() -> void:
 		and not _texts([_board]).has("100%"),
 		"manual map zoom controls are removed while automatic sizing remains"
 	)
+	var mark_toggle := _board.get("_mark_toggle") as Button
+	var draft_toggle := _board.get("_draft_toggle") as Button
+	var erase_toggle := _board.get("_erase_toggle") as Button
+	var auto_x_toggle := _board.get("_auto_x_toggle") as Button
 	TestSupport.check(
-		button_texts.has(_board.tr("BOARD_MODE_X"))
-		and button_texts.has(_board.tr("BOARD_MODE_DRAFT"))
-		and button_texts.has(_board.tr("BOARD_MODE_ERASE"))
-		and button_texts.has(_board.tr("BOARD_AUTO_X")),
-		"X, draft, erase, and automatic X have independent toolbar toggles"
+		mark_toggle != null
+		and draft_toggle != null
+		and erase_toggle != null
+		and auto_x_toggle != null
+		and mark_toggle.tooltip_text == "Marcar / quitar X de descarte"
+		and draft_toggle.tooltip_text == "Modo Borrador (notas tentativas)"
+		and erase_toggle.tooltip_text == "Borrar personaje o X de una celda"
+		and auto_x_toggle.tooltip_text == _board.tr("BOARD_AUTO_X_TOOLTIP")
+		and mark_toggle.custom_minimum_size == Vector2(36, 36)
+		and draft_toggle.custom_minimum_size == Vector2(36, 36)
+		and erase_toggle.custom_minimum_size == Vector2(36, 36)
+		and auto_x_toggle.custom_minimum_size == Vector2(36, 36)
+		and mark_toggle.size_flags_horizontal == Control.SIZE_SHRINK_END
+		and mark_toggle.size_flags_vertical == Control.SIZE_SHRINK_CENTER
+		and mark_toggle.alignment == HORIZONTAL_ALIGNMENT_CENTER
+		and erase_toggle.alignment == HORIZONTAL_ALIGNMENT_CENTER
+		and draft_toggle.alignment == HORIZONTAL_ALIGNMENT_CENTER
+		and auto_x_toggle.alignment == HORIZONTAL_ALIGNMENT_CENTER
+		and mark_toggle.icon_alignment == HORIZONTAL_ALIGNMENT_CENTER
+		and erase_toggle.icon_alignment == HORIZONTAL_ALIGNMENT_CENTER
+		and draft_toggle.icon_alignment == HORIZONTAL_ALIGNMENT_CENTER
+		and auto_x_toggle.icon_alignment == HORIZONTAL_ALIGNMENT_CENTER
+		and mark_toggle.icon is ImageTexture
+		and draft_toggle.icon is ImageTexture
+		and erase_toggle.icon is ImageTexture
+		and auto_x_toggle.icon is ImageTexture
+		and not (mark_toggle is CheckButton)
+		and not (draft_toggle is CheckButton),
+		"board tools are square icon buttons with generated pixel icons and descriptive tooltips"
 	)
-	var mark_toggle := _board.get("_mark_toggle") as CheckButton
-	var draft_toggle := _board.get("_draft_toggle") as CheckButton
-	var erase_toggle := _board.get("_erase_toggle") as CheckButton
-	var auto_x_toggle := _board.get("_auto_x_toggle") as CheckButton
 	var validate_button: Button
 	for button: Button in _buttons(_board):
 		if button.text == _board.tr("BOARD_VALIDATE"):
@@ -405,22 +517,19 @@ func _test_board_dimensions() -> void:
 	var toggle_normal_style := mark_toggle.get_theme_stylebox("normal") as StyleBoxFlat
 	var primary_normal_style := validate_button.get_theme_stylebox("normal") as StyleBoxFlat
 	TestSupport.check(
-		mark_toggle.get_theme_color("font_color") == Color("#1E1815")
-		and mark_toggle.get_theme_color("font_hover_color") == Color("#1E1815")
-		and mark_toggle.get_theme_color("font_pressed_color") == Color("#FFFDF7")
-		and mark_toggle.get_theme_color("font_focus_color") == Color("#1E1815")
-		and mark_toggle.get_theme_color("font_disabled_color") == Color("#6E6259")
-		and toggle_pressed_style.bg_color == Color("#C86D3B")
-		and toggle_pressed_style.border_color == Color("#2B211B")
+		toggle_pressed_style.bg_color == Color("#E8B858")
+		and toggle_pressed_style.border_color == Color("#1E1815")
+		and toggle_pressed_style.border_width_left == 3
 		and not toggle_pressed_style.anti_aliasing
 		and toggle_pressed_style.corner_radius_top_left == 0,
-		"tool toggles expose explicit high-contrast colors and crisp pressed styling"
+		"selected tools use a warm amber fill and a crisp three-pixel ink border"
 	)
 	TestSupport.check(
-		toggle_pressed_style.content_margin_top == toggle_normal_style.content_margin_top + 2.0
-		and toggle_pressed_style.shadow_size == 0
-		and toggle_pressed_style.shadow_offset == Vector2(2, 2),
-		"pressed controls shift down with a hard, non-blurred pixel edge"
+		toggle_pressed_style.content_margin_top == toggle_normal_style.content_margin_top + 1.0
+		and toggle_pressed_style.shadow_offset == Vector2(3, 3)
+		and toggle_pressed_style.shadow_size == 1
+		and not toggle_normal_style.anti_aliasing,
+		"selected tools sink by one pixel with a hard drop shadow"
 	)
 	TestSupport.check(
 		validate_button != null
@@ -453,10 +562,6 @@ func _test_board_dimensions() -> void:
 		and not bool(_board.get("draft_mode")),
 		"erase mode is mutually exclusive with X and draft modes"
 	)
-	TestSupport.check(
-		auto_x_toggle.tooltip_text == _board.tr("BOARD_AUTO_X_TOOLTIP"),
-		"Auto-X exposes its row and column behavior in the tooltip"
-	)
 	draft_toggle.button_pressed = false
 	erase_toggle.button_pressed = false
 	auto_x_toggle.button_pressed = true
@@ -466,6 +571,10 @@ func _test_board_dimensions() -> void:
 	for button: Button in _buttons(_board):
 		if button is DeathDokuCharacterCard:
 			continue
+		if button.name.ends_with("ToolButton"):
+			if button.custom_minimum_size != Vector2(36, 36):
+				compact_buttons = false
+			continue
 		if (
 			button.custom_minimum_size.x > 140.0
 			or button.custom_minimum_size.y > 34.0
@@ -473,6 +582,39 @@ func _test_board_dimensions() -> void:
 		):
 			compact_buttons = false
 	TestSupport.check(compact_buttons, "action buttons remain compact and do not stretch across panels")
+	var case_content := (_board.get("_side_panel") as PanelContainer).get_child(0) as VBoxContainer
+	var suspect_tab := case_content.get_child(0) as Label
+	var suspect_tab_style := suspect_tab.get_theme_stylebox("normal") as StyleBoxFlat
+	var board_header := (
+		(_board.get("_board_panel") as PanelContainer).get_child(0).get_child(0).get_child(0)
+		as HBoxContainer
+	)
+	var scene_label := board_header.get_child(0) as Label
+	var tool_row := board_header.get_child(2) as HBoxContainer
+	var side_texts := _texts([case_content])
+	var occupiable_scroll := (_board.get("_occupiable_legend") as HFlowContainer).get_parent() as ScrollContainer
+	var blocked_scroll := (_board.get("_non_occupiable_legend") as HFlowContainer).get_parent() as ScrollContainer
+	var solid_background := _board.get_child(0) as ColorRect
+	TestSupport.check(
+		solid_background.color == Color("#DCD6C8")
+		and suspect_tab_style.bg_color == Color("#E6C792")
+		and suspect_tab_style.shadow_offset == Vector2(3, 3)
+		and not suspect_tab_style.anti_aliasing
+		and side_texts.count("SOSPECHOSOS") == 1
+		and not side_texts.has("EXPEDIENTE")
+		and not side_texts.has(_board.tr("BOARD_CASE_FILE"))
+		and (_board.get("_folder_case_metadata") as Label).text.contains("×")
+		and scene_label.text == "ESCENA DEL CRIMEN"
+		and (scene_label.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Color("#DFBE84")
+		and tool_row.get_child(0).name == "xToolButton"
+		and tool_row.get_child(1).name == "eraserToolButton"
+		and tool_row.get_child(2).name == "draftToolButton"
+		and tool_row.get_child(3).name == "x_plusToolButton"
+		and case_content.get_theme_constant("separation") == 4
+		and occupiable_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED
+		and blocked_scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED,
+		"folder tabs, compact right-aligned tools, close spacing and wrapping legend match the dossier layout"
+	)
 	for dimensions: Vector2i in [Vector2i(3, 3), Vector2i(9, 9), Vector2i(6, 8)]:
 		var dto := _make_case("dimensions-%d-%d" % [dimensions.x, dimensions.y], dimensions.x, dimensions.y)
 		await _show_case(dto)
@@ -554,8 +696,8 @@ func _test_case_visuals_and_interaction() -> void:
 	)
 	TestSupport.check(
 		cell10_overlay.get("wall_sides").has("EAST")
-		and BoardCellGridOverlay.WALL_LINE_WIDTH == 7.0
-		and BoardCellGridOverlay.WALL_FACE_WIDTH == 4.0,
+		and BoardCellGridOverlay.WALL_LINE_WIDTH == 4.0
+		and BoardCellGridOverlay.WALL_FACE_WIDTH == 2.0,
 		"room boundaries use outlined pixel walls thicker than the cell grid"
 	)
 	TestSupport.check(cell00.get("object_ids").has("chair-single"), "single-cell object keeps its identity")
@@ -567,8 +709,8 @@ func _test_case_visuals_and_interaction() -> void:
 		table_overlay != null and table_overlay.texture != null and table_overlay.size.x >= cell11.size.x * 1.8,
 		"multi-cell obstacle sprite spans both occupied cells"
 	)
-	var occupiable_items := _texts((_board.get("_occupiable_legend") as HBoxContainer).get_children())
-	var blocked_items := _texts((_board.get("_non_occupiable_legend") as HBoxContainer).get_children())
+	var occupiable_items := _texts((_board.get("_occupiable_legend") as HFlowContainer).get_children())
+	var blocked_items := _texts((_board.get("_non_occupiable_legend") as HFlowContainer).get_children())
 	TestSupport.check(occupiable_items.has("Silla"), "legend lists occupiable objects")
 	TestSupport.check(blocked_items.has("Mesa"), "legend lists fixed objects as non-occupiable")
 	var wall_map: Dictionary = _board.call("_wall_sides_by_coordinate", dto["walls"], 3, 3)
@@ -618,6 +760,13 @@ func _test_case_visuals_and_interaction() -> void:
 	TestSupport.check(
 		candidate_cell.empty_marked,
 		"Modo X marks an empty occupiable cell when clicked"
+	)
+	var empty_mark_label := candidate_cell.get("_empty_mark_label") as Label
+	TestSupport.check(
+		empty_mark_label.get_theme_color("font_color") == Color("#8C1D18")
+		and empty_mark_label.get_theme_color("font_outline_color") == Color("#E03C31")
+		and empty_mark_label.get_theme_constant("outline_size") == 2,
+		"discard X has a crisp bright-red outline around its dark-red stroke"
 	)
 	TestSupport.check(
 		not bool(cell11.call("_can_drop_data", Vector2.ZERO, drag_data))
@@ -672,16 +821,19 @@ func _test_case_visuals_and_interaction() -> void:
 	var candidate_grid := draft_cell.get("_candidate_grid") as GridContainer
 	var first_candidate := candidate_grid.get_child(0) as Label
 	var second_candidate := candidate_grid.get_child(1) as Label
+	var candidate_style := first_candidate.get_theme_stylebox("normal") as StyleBoxFlat
 	TestSupport.check(
 		draft_cell.candidates == "EM"
 		and draft_cell.character_id.is_empty()
 		and first_candidate.text == "E"
 		and second_candidate.text == "M"
-		and candidate_grid.position == Vector2(2, 2)
-		and candidate_grid.size == Vector2(39, 39)
-		and first_candidate.get_theme_font_size("font_size") >= 11
+		and candidate_grid.position.x >= 2.0
+		and candidate_grid.size.x >= draft_cell.size.x * 0.8
+		and first_candidate.get_theme_font_size("font_size") >= 14
+		and candidate_style.bg_color == Color("#FFFDF7", 0.9)
+		and candidate_style.border_width_left == 1
 		and _board.get("positions").size() == positions_before_notes,
-		"Modo Borrador stacks multiple suspect initials in a top-left Sudoku candidate grid"
+		"Modo Borrador uses large initials with a bordered cream note in each cell"
 	)
 	_board.call("_on_mark_mode_toggled", true)
 	TestSupport.check(
@@ -774,8 +926,8 @@ func _test_object_legend_deduplication() -> void:
 	]
 	await _show_case(dto)
 	await process_frame
-	var blocked_items := _texts((_board.get("_non_occupiable_legend") as HBoxContainer).get_children())
-	var occupiable_items := _texts((_board.get("_occupiable_legend") as HBoxContainer).get_children())
+	var blocked_items := _texts((_board.get("_non_occupiable_legend") as HFlowContainer).get_children())
+	var occupiable_items := _texts((_board.get("_occupiable_legend") as HFlowContainer).get_children())
 	var carpet_count := 0
 	for item_label: String in occupiable_items:
 		if item_label.begins_with("Alfombra"):
@@ -892,3 +1044,10 @@ func _collect_texts(node: Node, values: Array[String]) -> void:
 		values.append((node as Label).text)
 	for child: Node in node.get_children():
 		_collect_texts(child, values)
+
+
+func _count_texture_rects(node: Node) -> int:
+	var count := 1 if node is TextureRect else 0
+	for child: Node in node.get_children():
+		count += _count_texture_rects(child)
+	return count

@@ -49,10 +49,10 @@ func _ready() -> void:
 	victim_note_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	victim_note_panel.clip_contents = true
 	victim_note_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_theme_stylebox_override("normal", _style(Color.WHITE, false))
+	add_theme_stylebox_override("normal", _style(Color("#FAF6EC"), false))
 	add_theme_stylebox_override("hover", _style(Color("#FCFAF5"), false, true))
-	add_theme_stylebox_override("pressed", _style(Color("#F4F0E7"), true))
-	add_theme_stylebox_override("focus", _style(Color.WHITE, _selected))
+	add_theme_stylebox_override("pressed", _style(Color("#F4D898"), true))
+	add_theme_stylebox_override("focus", _style(Color("#FAF6EC"), _selected))
 	clue_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	clue_label.add_theme_font_size_override("font_size", 13)
 	clue_label.add_theme_color_override("font_color", INK)
@@ -60,6 +60,10 @@ func _ready() -> void:
 	victim_note_label.add_theme_font_size_override("font_size", 12)
 	victim_note_label.add_theme_color_override("font_color", INK)
 	name_label.add_theme_font_size_override("font_size", 14)
+	var bold_font := FontVariation.new()
+	bold_font.base_font = PIXEL_UI_STYLE.FONT
+	bold_font.variation_embolden = 0.6
+	name_label.add_theme_font_override("font", bold_font)
 	role_label.add_theme_font_size_override("font_size", 12)
 	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name_label.clip_text = true
@@ -83,8 +87,10 @@ func setup(dto: Dictionary) -> void:
 func set_selected(selected: bool) -> void:
 	_selected = selected
 	if is_node_ready():
-		add_theme_stylebox_override("normal", _style(Color.WHITE, _selected))
-		add_theme_stylebox_override("focus", _style(Color.WHITE, _selected))
+		add_theme_stylebox_override(
+			"normal", _style(Color("#FAF6EC"), _selected)
+		)
+		add_theme_stylebox_override("focus", _style(Color("#FAF6EC"), _selected))
 
 
 func set_case_clue(clue: String) -> void:
@@ -116,8 +122,8 @@ func _apply_character_data() -> void:
 	portrait.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	name_label.text = SafeText.text(character_data.get("name"), tr("CHARACTER_UNKNOWN"))
 	var role := SafeText.text(character_data.get("role"), "SUSPECT").to_upper()
-	role_label.text = tr("CHARACTER_SUSPECT") if role != "VICTIM" else ""
-	role_label.visible = not _is_victim()
+	role_label.text = tr("CHARACTER_SUSPECT") if role != "VICTIM" else tr("CHARACTER_VICTIM")
+	role_label.visible = true
 	tooltip_text = SafeText.text(character_data.get("description"), "")
 
 
@@ -180,7 +186,17 @@ func _is_victim() -> bool:
 	)
 
 
-func _style(background: Color, selected: bool, _hovered: bool = false) -> StyleBoxTexture:
-	var style := PIXEL_UI_STYLE.wood_frame(5.0)
-	style.modulate_color = Color("#F4D898") if selected else background
+func _style(background: Color, selected: bool, hovered: bool = false) -> StyleBoxFlat:
+	var style := PIXEL_UI_STYLE.flat_panel(
+		Color("#F4D898") if selected else background,
+		5.0,
+		Color("#8C7A65"),
+		Vector2(2, 2)
+	)
+	style.set_border_width_all(1)
+	style.shadow_size = 1
+	style.shadow_color = Color("#8C7A65", 0.35)
+	style.anti_aliasing = false
+	if hovered and not selected:
+		style.bg_color = Color("#FCFAF5")
 	return style
