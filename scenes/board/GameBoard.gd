@@ -1075,7 +1075,7 @@ func _render_map_overlays(
 		room_label.text = SafeText.text(room_group.get("name"), "").to_upper()
 		room_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		room_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		room_label.add_theme_font_size_override("font_size", 13)
+		room_label.add_theme_font_size_override("font_size", 11)
 		room_label.add_theme_color_override("font_color", INK)
 		var label_style := PIXEL_UI_STYLE.flat_panel(Color.WHITE, 5.0)
 		label_style.border_color = Color("#2B211B")
@@ -1086,7 +1086,7 @@ func _render_map_overlays(
 		room_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var label_size := room_label.get_combined_minimum_size()
 		var label_width := minf(label_size.x, bounds.size.x - 8)
-		var label_height := maxf(20.0, label_size.y)
+		var label_height := maxf(18.0, label_size.y)
 		room_label.position = Vector2(
 			bounds.position.x + (bounds.size.x - label_width) / 2.0,
 			maxf(bounds.position.y, bounds.end.y - label_height - 4)
