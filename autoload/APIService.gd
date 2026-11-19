@@ -873,8 +873,8 @@ func finish_timed_match(match_id: String, payload: Dictionary) -> void:
 	_finish_timed_match_async(match_id.strip_edges(), payload)
 
 
-func create_versus_match(case_id: String) -> void:
-	_create_versus_match_async(case_id.strip_edges())
+func create_versus_match() -> void:
+	_create_versus_match_async()
 
 
 func join_versus_match(match_id: String) -> void:
@@ -939,12 +939,9 @@ func _finish_timed_match_async(match_id: String, payload: Dictionary) -> void:
 	timed_match_finished.emit(data)
 
 
-func _create_versus_match_async(case_id: String) -> void:
-	if case_id.is_empty():
-		api_error.emit(400, "BAD_REQUEST")
-		return
+func _create_versus_match_async() -> void:
 	var result := await _api_request(
-		HTTPClient.METHOD_POST, "/partidas/matches/versus", {}, {"caseId": case_id}, "detail"
+		HTTPClient.METHOD_POST, "/partidas/matches/versus", {}, {}, "detail"
 	)
 	if _match_request_failed(result):
 		return

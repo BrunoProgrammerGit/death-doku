@@ -362,6 +362,8 @@ func _set_mode(mode: String) -> void:
 		"versus": tr("CASES_MODE_VERSUS")
 	}
 	_status.text = "%s: %s" % [tr("CASES_MODE_SELECTED"), labels[mode]]
+	if mode == "versus":
+		_status.text += "\n" + tr("CASES_VERSUS_ASSIGNMENT")
 
 
 func _open_auth() -> void:

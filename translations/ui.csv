@@ -155,6 +155,7 @@ CASES_MODE_VERSUS,Versus,Versus
 CASES_OPEN,Abrir caso,Open case
 CASES_LOCKED,Bloqueado,Locked
 CASES_LEVEL_REQUIRED,Nivel requerido,Required level
+CASES_VERSUS_ASSIGNMENT,El servidor asignará un caso que ninguno haya resuelto.,The server will assign a case neither player has solved.
 CASES_TIMED,Contrarreloj,Time trial
 CASES_TITLE,EXPEDIENTES,CASE FILES
 CASES_UNTITLED,Caso sin título,Untitled case

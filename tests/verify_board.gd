@@ -32,6 +32,7 @@ func _run() -> void:
 	await _test_object_legend_deduplication()
 	await _test_erase_mode()
 	await _test_case_reset()
+	await _test_versus_server_assignment()
 	var exit_code := TestSupport.finish("verify_board")
 	_board.queue_free()
 	await process_frame
@@ -911,6 +912,27 @@ func _test_case_reset() -> void:
 	await _show_case(new_case)
 	TestSupport.check(_board.get("positions").is_empty(), "loading a different case resets character positions")
 	TestSupport.check((_board.get("_hint_history") as Array).is_empty(), "loading a different case resets progressive hints")
+
+
+func _test_versus_server_assignment() -> void:
+	_api.set("selected_mode", "versus")
+	_api.set("access_token", "stub-access-token")
+	_board.set("case_data", {"id": "client-selected-case"})
+	_board.set("_rendered_case_id", "client-selected-case")
+	_board.set("versus_match_id", "versus-match-stub")
+	_board.call(
+		"_on_versus_match_ready",
+		{"matchId": "versus-match-stub", "caseId": "server-assigned-case", "status": "IN_PROGRESS"}
+	)
+	await TestSupport.wait(self, 0.15)
+	TestSupport.check(
+		_board.get("_rendered_case_id") == "server-assigned-case",
+		"versus loads the case selected by the backend"
+	)
+	TestSupport.check(
+		_board.get("case_data").get("id") == "server-assigned-case",
+		"versus replaces the initially selected case"
+	)
 
 
 func _test_object_legend_deduplication() -> void:

@@ -49,7 +49,7 @@ func _run() -> void:
 	_api.versus_result_received.connect(func(data: Dictionary): versus_result.append(data), CONNECT_ONE_SHOT)
 	_api.load_open_versus_matches()
 	await TestSupport.wait(self, 0.1)
-	_api.create_versus_match("seed-home-1")
+	_api.create_versus_match()
 	await TestSupport.wait(self, 0.1)
 	_api.join_versus_match("versus-match-stub")
 	await TestSupport.wait(self, 0.1)
@@ -81,7 +81,7 @@ func _run() -> void:
 	await process_frame
 	TestSupport.check(error_statuses.size() == 1 and error_statuses[0] == 400, "client rejects duplicate character positions")
 	await TestSupport.control(self, {"match_http_status": 503})
-	_api.create_versus_match("seed-home-1")
+	_api.create_versus_match()
 	await TestSupport.wait(self, 0.1)
 	TestSupport.check(errors.size() == 2 and error_statuses[1] == 503, "versus propagates service failures")
 	await TestSupport.control(self, {"match_http_status": 200})
@@ -92,6 +92,7 @@ func _run() -> void:
 	var has_timed_finish := false
 	var has_versus_progress_put := false
 	var has_saga_status_get := false
+	var versus_create_does_not_send_case := false
 	for request: Variant in requests:
 		if request is Dictionary:
 			var path := str(request.get("path"))
@@ -100,10 +101,13 @@ func _run() -> void:
 			has_timed_finish = has_timed_finish or (path == "/partidas/matches/timed/timed-match-stub/finish" and method == "POST")
 			has_versus_progress_put = has_versus_progress_put or (path == "/partidas/matches/versus/versus-match-stub/progress" and method == "PUT")
 			has_saga_status_get = has_saga_status_get or (path == "/partidas/matches/timed-match-stub/saga" and method == "GET")
+			if path == "/partidas/matches/versus" and method == "POST":
+				versus_create_does_not_send_case = request.get("body", {}) == {}
 	TestSupport.check(has_timed_start, "timed calls the backend route")
 	TestSupport.check(has_timed_finish, "timed finish calls backend route")
 	TestSupport.check(has_versus_progress_put, "versus progress uses PUT")
 	TestSupport.check(has_saga_status_get, "match saga status uses the participant route")
+	TestSupport.check(versus_create_does_not_send_case, "versus delegates case selection to the backend")
 
 	var exit_code := TestSupport.finish("verify_timed_versus")
 	quit(exit_code)

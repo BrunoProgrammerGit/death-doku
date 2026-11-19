@@ -38,6 +38,10 @@ var _api_x_offset: int = 0
 var _api_y_offset: int = 0
 var _default_floor_id: String = ""
 var _versus_waiting: bool = false
+var _versus_case_pending: bool = false
+var _versus_pending_case_id: String = ""
+var _versus_joining_match_id: String = ""
+var _versus_skipped_matches: Dictionary = {}
 var _elapsed_remainder: float = 0.0
 var _poll_elapsed: float = 0.0
 var _result_open: bool = false
@@ -762,6 +766,7 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		_result_dialog_shown = false
 		_close_tutorial()
 	_rendered_case_id = new_case_id
+	_versus_pending_case_id = ""
 	case_data = dto
 	APIService.selected_case = dto
 	_case_title.text = SafeText.text(dto.get("title"), tr("BOARD_TITLE"))
@@ -796,9 +801,15 @@ func _on_case_loaded(dto: Dictionary) -> void:
 	elif APIService.selected_mode == "versus":
 		_progress_label.visible = true
 		_opponent_progress.visible = true
-		if not APIService.access_token.is_empty():
-			APIService.load_current_user()
-		APIService.load_open_versus_matches()
+		if versus_match_id.is_empty():
+			if not APIService.access_token.is_empty():
+				APIService.load_current_user()
+			APIService.load_open_versus_matches()
+		elif _versus_case_pending:
+			_versus_case_pending = false
+			_versus_waiting = false
+			_status.text = tr("BOARD_VERSUS_READY")
+			_send_versus_progress()
 	elif APIService.selected_mode == "classic" and not APIService.access_token.is_empty():
 		APIService.start_classic_match(SafeText.text(dto.get("id"), ""))
 	_update_timer()
@@ -1520,6 +1531,8 @@ func _add_clue_card(text: String) -> void:
 
 
 func assign_character(cell: DeathDokuBoardCell, character: Dictionary) -> bool:
+	if _versus_waiting or _versus_case_pending:
+		return false
 	var dragged_character_id := SafeText.text(character.get("id"), "")
 	if dragged_character_id.is_empty():
 		_status.text = tr("BOARD_CHARACTER_ID_MISSING")
@@ -1614,6 +1627,8 @@ func _mark_auto_x_for_row_and_column(placed_cell: DeathDokuBoardCell) -> void:
 
 
 func _on_cell_pressed(cell: DeathDokuBoardCell) -> void:
+	if _versus_waiting or _versus_case_pending:
+		return
 	selected_cell = cell
 	if erase_mode:
 		var removed_character := not cell.character_id.is_empty()
@@ -1674,6 +1689,8 @@ func _character_by_id(character_id: String) -> Dictionary:
 
 func _validate_solution() -> void:
 	if _session_ended or case_data.is_empty() or _request_started or _tutorial_completed:
+		return
+	if APIService.selected_mode == "versus" and (_versus_waiting or _versus_case_pending):
 		return
 	if _is_local_tutorial():
 		_validate_tutorial_solution()
@@ -1991,49 +2008,83 @@ func _on_open_matches_loaded(matches: Array) -> void:
 		return
 	var own_match_is_waiting := false
 	for match_dto: Variant in matches:
+		if (
+			match_dto is Dictionary
+			and SafeText.text(match_dto.get("matchId"), "") == versus_match_id
+			and not versus_match_id.is_empty()
+		):
+			own_match_is_waiting = true
+			break
+	if not versus_match_id.is_empty():
+		if own_match_is_waiting:
+			_status.text = tr("BOARD_WAITING_FOR_OPPONENT")
+		elif _versus_waiting:
+			_versus_waiting = false
+			_versus_case_pending = true
+			_status.text = tr("BOARD_LOADING_CASE")
+			APIService.load_versus_progress(versus_match_id)
+		return
+	for match_dto: Variant in matches:
 		if not match_dto is Dictionary:
 			continue
 		var candidate_id := SafeText.text(match_dto.get("matchId"), "")
-		var candidate_case_id := SafeText.text(match_dto.get("caseId"), "")
-		if candidate_id == versus_match_id and not candidate_id.is_empty():
-			own_match_is_waiting = true
+		if candidate_id.is_empty() or _versus_skipped_matches.has(candidate_id):
 			continue
-		if candidate_id.is_empty():
-			continue
-		if (
-			not candidate_case_id.is_empty()
-			and candidate_case_id != SafeText.text(case_data.get("id"), "")
-		):
-			continue
+		_versus_case_pending = true
+		_versus_joining_match_id = candidate_id
 		APIService.join_versus_match(candidate_id)
 		_status.text = tr("BOARD_JOINING_MATCH")
 		return
 	if versus_match_id.is_empty():
-		APIService.create_versus_match(SafeText.text(case_data.get("id"), ""))
+		_versus_case_pending = true
+		APIService.create_versus_match()
 		_status.text = tr("BOARD_CREATING_MATCH")
-	elif _versus_waiting:
-		if own_match_is_waiting:
-			_status.text = tr("BOARD_WAITING_FOR_OPPONENT")
-		else:
-			_versus_waiting = false
-			_status.text = tr("BOARD_VERSUS_READY")
-			APIService.load_versus_progress(versus_match_id)
 
 
 func _on_versus_match_ready(match_data: Dictionary) -> void:
 	if _session_ended:
 		return
 	versus_match_id = SafeText.text(match_data.get("matchId"), versus_match_id)
+	_versus_joining_match_id = ""
 	_versus_waiting = SafeText.text(match_data.get("status"), "").to_upper() == "WAITING"
 	if _versus_waiting:
+		_versus_case_pending = false
 		_status.text = tr("BOARD_WAITING_FOR_OPPONENT")
 	else:
+		_versus_case_pending = true
+		_adopt_versus_case(SafeText.text(match_data.get("caseId"), ""))
+
+
+func _adopt_versus_case(case_id: String) -> void:
+	if case_id.is_empty():
+		_status.text = tr("BOARD_CASE_INVALID")
+		return
+	if case_id == _rendered_case_id:
+		_versus_case_pending = false
+		_versus_waiting = false
+		_versus_pending_case_id = ""
 		_status.text = tr("BOARD_VERSUS_READY")
 		_send_versus_progress()
+		return
+	if case_id == _versus_pending_case_id:
+		return
+	_versus_case_pending = true
+	_versus_waiting = false
+	_versus_pending_case_id = case_id
+	case_data["id"] = case_id
+	APIService.selected_case = case_data.duplicate(true)
+	_status.text = tr("BOARD_LOADING_CASE")
+	APIService.load_case(case_id)
 
 
 func _send_versus_progress() -> void:
-	if _session_ended or APIService.selected_mode != "versus" or versus_match_id.is_empty():
+	if (
+		_session_ended
+		or APIService.selected_mode != "versus"
+		or versus_match_id.is_empty()
+		or _versus_waiting
+		or _versus_case_pending
+	):
 		return
 	var occupable_cells := 0
 	for cell in cells:
@@ -2046,6 +2097,17 @@ func _send_versus_progress() -> void:
 func _on_versus_progress_received(progress: Dictionary) -> void:
 	if _session_ended:
 		return
+	var case_id := SafeText.text(progress.get("caseId"), "")
+	if case_id.is_empty():
+		_status.text = tr("BOARD_CASE_INVALID")
+		return
+	if case_id != _rendered_case_id:
+		_adopt_versus_case(case_id)
+		return
+	_versus_case_pending = false
+	_versus_waiting = false
+	_versus_pending_case_id = ""
+	_status.text = tr("BOARD_VERSUS_READY")
 	_opponent_progress.value = clampf(SafeText.number(progress.get("rival"), 0.0), 0.0, 1.0)
 	_progress_label.text = (
 		"%s: %d%%" % [tr("BOARD_RIVAL_PROGRESS"), roundi(_opponent_progress.value * 100.0)]
@@ -2120,6 +2182,17 @@ func _on_match_saga_status_received(saga: Dictionary) -> void:
 
 
 func _on_api_error(status_code: int, message: String) -> void:
+	if APIService.selected_mode == "versus" and status_code == 409:
+		if not _versus_joining_match_id.is_empty():
+			_versus_skipped_matches[_versus_joining_match_id] = true
+			_versus_joining_match_id = ""
+			_versus_case_pending = false
+			_versus_pending_case_id = ""
+			_status.text = message
+			APIService.load_open_versus_matches()
+			return
+		_versus_case_pending = false
+		_versus_pending_case_id = ""
 	if not _saga_match_id.is_empty():
 		_saga_request_in_flight = false
 		if status_code == 401:
@@ -2173,6 +2246,8 @@ func _on_logged_out() -> void:
 	_session_ended = true
 	_request_started = false
 	_versus_waiting = false
+	_versus_case_pending = false
+	_versus_joining_match_id = ""
 	_poll_elapsed = 0.0
 	timed_match_id = ""
 	APIService.classic_match_id = ""
