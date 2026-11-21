@@ -92,14 +92,10 @@ func _build_interface() -> void:
 	sign_in.pressed.connect(_open_auth)
 	header.add_child(sign_in)
 	var profile_button := _button(tr("UI_PROFILE"))
-	profile_button.pressed.connect(
-		func(): get_tree().change_scene_to_file("res://scenes/user/UserProfile.tscn")
-	)
+	profile_button.pressed.connect(_open_profile)
 	header.add_child(profile_button)
 	var back := _button(tr("UI_BACK"))
-	back.pressed.connect(
-		func(): get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn")
-	)
+	back.pressed.connect(_return_to_main_menu)
 	header.add_child(back)
 
 	var filter_scroll := ScrollContainer.new()
@@ -334,7 +330,21 @@ func _difficulty_badge(raw_difficulty: String) -> Control:
 
 func _open_case(summary: Dictionary) -> void:
 	APIService.selected_case = summary
-	get_tree().change_scene_to_file("res://scenes/board/GameBoard.tscn")
+	_change_scene("res://scenes/board/GameBoard.tscn")
+
+
+func _open_profile() -> void:
+	_change_scene("res://scenes/user/UserProfile.tscn")
+
+
+func _return_to_main_menu() -> void:
+	_change_scene("res://scenes/main_menu/main_menu.tscn")
+
+
+func _change_scene(scene_path: String) -> void:
+	var error := get_tree().change_scene_to_file(scene_path)
+	if error != OK:
+		push_error("Could not open scene %s: %s" % [scene_path, error_string(error)])
 
 
 func _open_tutorial_case() -> void:

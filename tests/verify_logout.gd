@@ -26,6 +26,7 @@ func _run() -> void:
 	_api.set("_dev_session", false)
 	await process_frame
 
+	_test_device_poll_timer_cancels()
 	await _test_successful_logout()
 	await _test_invalid_grant_is_silent()
 	await _test_server_error_warns()
@@ -35,6 +36,23 @@ func _run() -> void:
 	_api.call("clear_session")
 	var exit_code := TestSupport.finish("verify_logout")
 	quit(exit_code)
+
+
+func _test_device_poll_timer_cancels() -> void:
+	_api.set("_device_generation", 20)
+	_api.set("_device_polling", true)
+	_api.set("_device_interval", 15)
+	_api.call("_schedule_device_poll", 20)
+	var timer := _api.get("_device_poll_timer") as Timer
+	TestSupport.check(
+		is_instance_valid(timer) and not timer.is_stopped(),
+		"device authorization uses an explicitly managed poll timer"
+	)
+	_api.cancel_device_login()
+	TestSupport.check(
+		_api.get("_device_poll_timer") == null and not bool(_api.get("_device_polling")),
+		"closing authentication stops and releases the active poll timer"
+	)
 
 
 func _fake_session() -> void:

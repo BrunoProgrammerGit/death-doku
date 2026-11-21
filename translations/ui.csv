@@ -55,6 +55,11 @@ BOARD_CASE_INVALID,El caso no se pudo cargar correctamente.,The case could not b
 BOARD_CHARACTERS,PERSONAJES,CHARACTERS
 BOARD_CHARACTER_ID_MISSING,Este personaje no tiene un identificador válido.,This character has no valid identifier.
 BOARD_CHECKING,Verificando deducción...,Checking deduction...
+BOARD_TIMEOUT_TITLE,Tiempo agotado,Time's up
+BOARD_TIMEOUT_BODY,El tablero quedó bloqueado. Puedes reintentar el caso o volver al menú.,The board is locked. You can retry the case or return to the menu.
+BOARD_TIMEOUT_RETRY,Reintentar,Retry
+BOARD_RETURN_MENU,Volver al menú,Return to menu
+BOARD_TIME_UNAVAILABLE,No disponible,Unavailable
 BOARD_CASE_FILE,EXPEDIENTE FORENSE,FORENSIC CASE FILE
 BOARD_CASE_OBJECTS,Elementos del caso,Case objects
 BOARD_CLUES,Indicios / Evidencias,Clues / Evidence
@@ -95,6 +100,16 @@ BOARD_READY,Caso listo. Coloca los personajes para investigar.,Case ready. Place
 BOARD_RESULT_LOSS,No se resolvió el caso.,The case was not solved.
 BOARD_RESULT_WIN,Caso resuelto correctamente.,Case solved successfully.
 BOARD_RIVAL_PROGRESS,Rival,Opponent
+BOARD_RIVAL_INVESTIGATING,Investigando...,Investigating...
+BOARD_DEDUCTION_SENT,Deducción enviada,Deduction submitted
+BOARD_VERSUS_OPPONENT,Rival,Opponent
+BOARD_VERSUS_CONNECTED,Rival conectado: %s,Opponent connected: %s
+BOARD_VERSUS_WAIT_TITLE,SALA DE ESPERA,WAITING ROOM
+BOARD_CANCEL_MATCH,Cancelar,Cancel
+BOARD_CANCELLING_MATCH,Cancelando sala...,Cancelling room...
+BOARD_VERSUS_RESULT_TITLE,RESULTADO VERSUS,VERSUS RESULT
+BOARD_VERSUS_WINNER,Ganador: %s,Winner: %s
+BOARD_VERSUS_SOLUTION,Solución del caso:,Case solution:
 BOARD_SELECT_CASE,Selecciona un caso para comenzar.,Select a case to begin.
 BOARD_SAGA_PENDING,Partida finalizada; guardando estadísticas y logros...,Match finished; saving stats and achievements...
 BOARD_SAGA_CONFIRMED,Perfil actualizado con el resultado.,Profile updated with the result.
@@ -205,10 +220,44 @@ CASES_CATEGORY_UNKNOWN,Otra,Other
 CASES_DIFFICULTY_UNKNOWN,Dificultad sin especificar,Unknown difficulty
 MENU_CONFIG_MESSAGE,Configuracion del sistema,System configuration
 MENU_TERMINAL_ONLINE,TERMINAL: ONLINE,TERMINAL: ONLINE
-MENU_FOOTER,DEATHDOKU
+MENU_FOOTER,DEATHDOKU,DEATHDOKU
 MENU_PLAY,▶  JUGAR,▶  PLAY
 MENU_TIMED,◷  CONTRARRELOJ,◷  TIMED
 MENU_VERSUS,⚔  MODO VERSUS,⚔  VERSUS MODE
 MENU_OPTIONS,☷  OPCIONES,☷  OPTIONS
 MENU_OPENING_BOARD,ABRIENDO TABLERO...,OPENING BOARD...
 MENU_COMING_SOON,PROXIMAMENTE,COMING SOON
+MENU_LEADERBOARD,Ranking,Leaderboard
+MENU_HISTORY,Historial,History
+JOURNAL_OFFLINE_NOTE,Mostrando datos guardados en este dispositivo.,Showing data saved on this device.
+JOURNAL_ACHIEVEMENT_FIRST,Primer caso,First case
+JOURNAL_ACHIEVEMENT_FIRST_DESC,Resuelve tu primer expediente.,Solve your first case.
+JOURNAL_ACHIEVEMENT_FIVE,Cinco casos,Five cases
+JOURNAL_ACHIEVEMENT_FIVE_DESC,Resuelve cinco expedientes.,Solve five cases.
+JOURNAL_ACHIEVEMENT_TUTORIAL,Detective en formación,Training detective
+JOURNAL_ACHIEVEMENT_TUTORIAL_DESC,Completa el tutorial guiado.,Complete the guided tutorial.
+JOURNAL_UNLOCKED,DESBLOQUEADO,UNLOCKED
+JOURNAL_LOCKED,BLOQUEADO,LOCKED
+JOURNAL_POSITION,Posición,Rank
+JOURNAL_SCORE,Puntuación,Score
+JOURNAL_CASE,Caso,Case
+JOURNAL_MODE,Modo,Mode
+JOURNAL_RESULT,Resultado,Result
+JOURNAL_DATE,Fecha,Date
+JOURNAL_SOLVED,Resuelto,Solved
+JOURNAL_FAILED,Fallido,Failed
+SERVICE_DOWN_TITLE,Servidor no disponible,Server unavailable
+SERVICE_DOWN_BODY,No pudimos conectar con el servicio. Reintenta o continúa con el tutorial sin conexión.,We could not reach the service. Retry or continue with the offline tutorial.
+SERVICE_RETRY,Reintentar,Retry
+SERVICE_RETRYING,Reintentando...,Retrying...
+SERVICE_TUTORIAL,Jugar Tutorial,Play Tutorial
+BOARD_VALIDATING,Validando...,Validating...
+BOARD_SAGA_PANEL_BUTTON,Estado Saga,Saga Status
+BOARD_SAGA_PANEL_TITLE,REGISTRO DE OPERACIONES,OPERATION LOG
+BOARD_SAGA_STEP_VALIDATE,1. Validar deducción,1. Validate deduction
+BOARD_SAGA_STEP_HISTORY,2. Registrar historial,2. Record match history
+BOARD_SAGA_STEP_REWARDS,3. Actualizar ranking/logros,3. Update ranking/achievements
+BOARD_SAGA_STATUS_PENDING,Pendiente,Pending
+BOARD_SAGA_STATUS_COMPLETED,Completado,Completed
+BOARD_SAGA_STATUS_FAILED,Fallido,Failed
+BOARD_SAGA_STATUS_COMPENSATED,Compensado,Compensated

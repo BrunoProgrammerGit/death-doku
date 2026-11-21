@@ -104,6 +104,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "timed_create_response": {"matchId": "timed-match-stub", "caseId": "seed-home-1", "status": "IN_PROGRESS", "startedAt": 100, "deadline": 200},
     "timed_finish_response": {"won": True, "timeSeconds": 45, "bonus": 10, "xpDelta": 20},
     "versus_create_response": {"matchId": "versus-match-stub", "caseId": None, "status": "WAITING"},
+    "versus_cancel_response": {"matchId": "versus-match-stub", "status": "CANCELLED"},
     "versus_open_response": [],
     "versus_join_response": {"matchId": "versus-match-stub", "caseId": "seed-home-1", "status": "IN_PROGRESS"},
     "versus_progress_response": {"caseId": "seed-home-1", "me": 0.5, "rival": 0.25},
@@ -244,6 +245,9 @@ class StubHandler(BaseHTTPRequestHandler):
             # Deliberately hostile test payload: the client must never surface these fields.
             "solution": {"killerId": "private-killer", "positions": []},
             "killerId": "private-killer",
+            "is_tutorial_mode": True,
+            "localTutorial": True,
+            "offlineDemo": True,
         }
 
     # --- routes --------------------------------------------------------------
@@ -318,6 +322,7 @@ class StubHandler(BaseHTTPRequestHandler):
                     "case_list_responses", "case_detail_response", "case_hint_response",
                     "classic_attempt_response",
                     "timed_create_response", "timed_finish_response", "versus_create_response",
+                    "versus_cancel_response",
                     "versus_open_response", "versus_join_response", "versus_progress_response",
                     "versus_submit_response", "match_http_status", "match_http_status_sequence",
                     "match_saga_response",
@@ -408,6 +413,17 @@ class StubHandler(BaseHTTPRequestHandler):
             self._record(self._read_json())
             state = _state_snapshot()
             self._send(self._take_match_status(), state["versus_submit_response"])
+            return
+        self._record()
+        self._send(404, {"error": "not_found"})
+
+    def do_DELETE(self) -> None:
+        path = urlparse(self.path).path
+        prefix = "/partidas/matches/versus/"
+        if path.startswith(prefix) and "/" not in path[len(prefix):]:
+            self._record()
+            state = _state_snapshot()
+            self._send(self._take_match_status(), state["versus_cancel_response"])
             return
         self._record()
         self._send(404, {"error": "not_found"})

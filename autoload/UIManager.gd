@@ -1,20 +1,126 @@
 extends Node
 
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
+const PIXEL_ICON_SCRIPT = preload("res://scenes/board/PixelArtIcon.gd")
+const LocalPlayerData = preload("res://scenes/user/LocalPlayerData.gd")
+const OfflineDemoCase = preload("res://data/OfflineDemoCase.gd")
 const INK := Color("#222222")
 
 var _active_toast: PanelContainer
 var _toast_tween: Tween
 var _toast_layer: CanvasLayer
+var _service_layer: CanvasLayer
+var _service_banner: PanelContainer
+var _service_retry_button: Button
 
 
 func _ready() -> void:
-	TranslationServer.set_locale("es")
+	TranslationServer.set_locale(LocalPlayerData.load_locale())
 	_toast_layer = CanvasLayer.new()
 	_toast_layer.layer = 100
 	add_child(_toast_layer)
+	_service_layer = CanvasLayer.new()
+	_service_layer.layer = 110
+	add_child(_service_layer)
 	APIService.api_error.connect(_on_api_error)
 	APIService.offline_mode_changed.connect(_on_offline_mode_changed)
+	APIService.backend_unavailable.connect(_on_backend_unavailable)
+	APIService.backend_available.connect(_on_backend_available)
+
+
+func _on_backend_unavailable(_status_code: int) -> void:
+	if not is_instance_valid(_service_banner):
+		_build_service_banner()
+	_service_banner.visible = true
+	_service_retry_button.disabled = not APIService.can_retry_last_request()
+
+
+func _on_backend_available() -> void:
+	if is_instance_valid(_service_banner):
+		_service_banner.queue_free()
+	_service_banner = null
+	_service_retry_button = null
+
+
+func _build_service_banner() -> void:
+	var panel := PanelContainer.new()
+	_service_banner = panel
+	panel.name = "ServiceStatusBanner"
+	panel.custom_minimum_size = Vector2(620, 138)
+	panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	panel.offset_left = -310
+	panel.offset_top = 18
+	panel.offset_right = 310
+	panel.offset_bottom = 156
+	var panel_style := PIXEL_UI_STYLE.flat_panel(
+		Color("#FAF6EC"), 8.0, Color("#C93B2B")
+	)
+	panel_style.set_border_width_all(2)
+	panel_style.anti_aliasing = false
+	panel.add_theme_stylebox_override("panel", panel_style)
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_service_layer.add_child(panel)
+
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 6)
+	panel.add_child(content)
+	var heading := HBoxContainer.new()
+	heading.add_theme_constant_override("separation", 8)
+	content.add_child(heading)
+	var warning := PIXEL_ICON_SCRIPT.new() as DeathDokuPixelArtIcon
+	warning.kind = "warning"
+	warning.custom_minimum_size = Vector2(24, 24)
+	heading.add_child(warning)
+	var title := Label.new()
+	title.text = tr("SERVICE_DOWN_TITLE")
+	title.add_theme_font_size_override("font_size", 18)
+	title.add_theme_color_override("font_color", Color("#1E1815"))
+	heading.add_child(title)
+	var explanation := Label.new()
+	explanation.text = tr("SERVICE_DOWN_BODY")
+	explanation.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	explanation.add_theme_color_override("font_color", Color("#1E1815"))
+	content.add_child(explanation)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	actions.add_theme_constant_override("separation", 8)
+	content.add_child(actions)
+	_service_retry_button = Button.new()
+	_service_retry_button.text = tr("SERVICE_RETRY")
+	_service_retry_button.custom_minimum_size = Vector2(132, 34)
+	_service_retry_button.add_theme_font_size_override("font_size", 13)
+	PIXEL_UI_STYLE.style_button(_service_retry_button, true)
+	_service_retry_button.disabled = not APIService.can_retry_last_request()
+	_service_retry_button.pressed.connect(_on_service_retry_pressed)
+	actions.add_child(_service_retry_button)
+	var tutorial_button := Button.new()
+	tutorial_button.text = tr("SERVICE_TUTORIAL")
+	tutorial_button.custom_minimum_size = Vector2(152, 34)
+	tutorial_button.add_theme_font_size_override("font_size", 13)
+	PIXEL_UI_STYLE.style_button(tutorial_button)
+	tutorial_button.pressed.connect(_start_tutorial)
+	actions.add_child(tutorial_button)
+
+
+func _on_service_retry_pressed() -> void:
+	if APIService.retry_last_request():
+		_service_retry_button.disabled = true
+		_service_retry_button.text = tr("SERVICE_RETRYING")
+
+
+func _start_tutorial() -> void:
+	var demo_case := OfflineDemoCase.load_document()
+	if demo_case.is_empty():
+		push_error("The tutorial case could not be loaded.")
+		return
+	demo_case["offlineDemo"] = true
+	demo_case["localTutorial"] = true
+	demo_case["is_tutorial_mode"] = true
+	APIService.selected_mode = "classic"
+	APIService.selected_case = demo_case
+	var change_error := get_tree().change_scene_to_file("res://scenes/board/GameBoard.tscn")
+	if change_error != OK:
+		push_error("Could not open the tutorial scene: %s" % error_string(change_error))
 
 
 func show_toast(message: String, type: String = "info") -> void:

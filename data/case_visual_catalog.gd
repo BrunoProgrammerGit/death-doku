@@ -35,6 +35,7 @@ const ASSET_PATHS: Dictionary = {
 	"floor.grass.center.04": "res://Imagenes/Piso/Piso pasto/centro tierra 4.png",
 	"floor.grass.center.05": "res://Imagenes/Piso/Piso pasto/centro tierra 5.png",
 	"floor.grass.center": "res://Imagenes/Piso/Piso pasto/centro tierra.png",
+	"floor.blue.center": "res://Imagenes/Piso/Piso azul/centro.png",
 	"floor.grass.corner.bottom_right": "res://Imagenes/Piso/Piso pasto/inf der.png",
 	"floor.grass.corner.bottom_left": "res://Imagenes/Piso/Piso pasto/inf izq.png",
 	"floor.grass.detail.flowers": "res://Imagenes/Piso/Piso pasto/pasto con flores.png",
@@ -43,6 +44,12 @@ const ASSET_PATHS: Dictionary = {
 	"floor.grass.texture": "res://Imagenes/Piso/Piso pasto/pasto textura.png",
 	"floor.grass.corner.top_right": "res://Imagenes/Piso/Piso pasto/sup der.png",
 	"floor.grass.corner.top_left": "res://Imagenes/Piso/Piso pasto/sup izq.png",
+	"floor.wood.center": "res://Imagenes/Piso/Piso madera/centro.png",
+	"floor.marble.center": "res://Imagenes/Piso/Piso marmol/centro.png",
+	"floor.carpet.red": "res://Imagenes/Piso/Piso rojo/centro.png",
+	"floor.sand.center": "res://Imagenes/Piso/Arena/centro.png",
+
+
 	"obstacle.carpet": "res://Imagenes/Obstaculos/Obstaculos/Alfombra.png",
 	"obstacle.carpet.double": "res://Imagenes/Obstaculos/Obstaculos/AlfombraDoble.png",
 	"obstacle.bush": "res://Imagenes/Obstaculos/Obstaculos/Arbusto.png",
@@ -53,6 +60,7 @@ const ASSET_PATHS: Dictionary = {
 	"obstacle.statue": "res://Imagenes/Obstaculos/Obstaculos/Estatua.png",
 	"obstacle.table": "res://Imagenes/Obstaculos/Obstaculos/Mesa.png",
 	"obstacle.table.double": "res://Imagenes/Obstaculos/Obstaculos/MesaDoble.png",
+	"obstacle.bed": "res://Imagenes/Obstaculos/Obstaculos/Cama.png",
 	"obstacle.plant": "res://Imagenes/Obstaculos/Obstaculos/Planta.png",
 	"obstacle.armchair": "res://Imagenes/Obstaculos/Obstaculos/Sillon.png",
 	"obstacle.television": "res://Imagenes/Obstaculos/Obstaculos/Tele.png",
@@ -74,7 +82,6 @@ const BACKGROUND_PATHS: Dictionary = {
 	"background.work": "res://Imagenes/Fondos/trabajo.png",
 	"background.tourist": "res://Imagenes/Fondos/turistico.png"
 }
-
 
 static func texture_for(asset_id: String) -> Texture2D:
 	return _load_texture(str(ASSET_PATHS.get(asset_id.strip_edges(), "")))

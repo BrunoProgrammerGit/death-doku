@@ -25,6 +25,8 @@ func _draw() -> void:
 			_draw_footprint()
 		"folder":
 			_draw_folder()
+		"warning":
+			_draw_warning()
 		_:
 			_draw_magnifier()
 
@@ -70,3 +72,14 @@ func _draw_folder() -> void:
 	draw_rect(Rect2(3, 3, 7, 4), OUTLINE)
 	draw_rect(Rect2(5, 5, 4, 1), HIGHLIGHT)
 	draw_rect(Rect2(5, 9, 10, 2), HIGHLIGHT)
+
+
+func _draw_warning() -> void:
+	draw_rect(Rect2(8, 1, 4, 2), OUTLINE)
+	draw_rect(Rect2(6, 3, 8, 2), OUTLINE)
+	draw_rect(Rect2(4, 5, 12, 2), OUTLINE)
+	draw_rect(Rect2(2, 7, 16, 2), OUTLINE)
+	draw_rect(Rect2(1, 9, 18, 8), OUTLINE)
+	draw_rect(Rect2(4, 9, 12, 6), Color("#E6C792"))
+	draw_rect(Rect2(8, 10, 4, 5), OUTLINE)
+	draw_rect(Rect2(8, 16, 4, 2), OUTLINE)

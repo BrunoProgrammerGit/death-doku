@@ -54,6 +54,12 @@ func _disconnect_signal(source: Signal, callback: Callable) -> void:
 		source.disconnect(callback)
 
 
+func _return_to_case_library() -> void:
+	var error := get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
+	if error != OK:
+		push_error("Could not return to the case library: %s" % error_string(error))
+
+
 func _build_interface() -> void:
 	PIXEL_UI_STYLE.add_background(self, 0.42)
 	var margin := MarginContainer.new()
@@ -80,9 +86,7 @@ func _build_interface() -> void:
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	header.add_child(title)
 	var back := _button(tr("UI_BACK"))
-	back.pressed.connect(
-		func(): get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
-	)
+	back.pressed.connect(_return_to_case_library)
 	header.add_child(back)
 	_logout_button = _button(tr("PROFILE_LOGOUT"))
 	_logout_button.pressed.connect(_logout)
@@ -130,6 +134,7 @@ func _build_interface() -> void:
 	_profile_avatar.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	profile_box.add_child(_profile_avatar)
 	_profile_name = _section_title(tr("PROFILE_LOGIN_REQUIRED"))
+	_profile_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	profile_box.add_child(_profile_name)
 	profile_box.add_child(_section_title(tr("PROFILE_STATISTICS")))
 	_stats_list = VBoxContainer.new()
@@ -312,7 +317,9 @@ func _on_ranking_loaded(entries: Array) -> void:
 		if username.is_empty():
 			username = SafeText.text(entry.get("name"), tr("PROFILE_DEFAULT_NAME"))
 		var experience := SafeText.integer(entry.get("experience"), SafeText.integer(entry.get("xp"), 0))
-		_ranking_list.add_child(_field_label("%d. %s — %d XP" % [index + 1, username, experience]))
+		var rank_label := _field_label("%d. %s — %d XP" % [index + 1, username, experience])
+		rank_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_ranking_list.add_child(rank_label)
 
 
 func _on_api_error(status_code: int, message: String) -> void:
@@ -385,6 +392,7 @@ func _section_title(text: String) -> Label:
 func _field_label(text: String) -> Label:
 	var label := Label.new()
 	label.text = text
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.add_theme_color_override("font_color", MUTED)
 	return label
 

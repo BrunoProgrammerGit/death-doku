@@ -320,6 +320,13 @@ func _test_selection_detail_and_board() -> void:
 		TestSupport.check((board.get("_grid") as GridContainer).get_child_count() == 48, "detail response renders all 6x8 cells")
 		TestSupport.check(not _api.get("selected_case").has("solution"), "private solution is stripped before screens receive detail")
 		TestSupport.check(not _api.get("selected_case").has("killerId"), "killer ID is never retained in selected public case")
+		TestSupport.check(
+			not _api.get("selected_case").has("is_tutorial_mode")
+			and not _api.get("selected_case").has("localTutorial")
+			and not _api.get("selected_case").has("offlineDemo")
+			and not board.call("_is_local_tutorial"),
+			"remote case payload cannot select local tutorial validation"
+		)
 		TestSupport.assert_no_forbidden_text(board, "rectangular board and absent optional fields render safe text")
 		var detail_requests := await _case_requests()
 		var detail_found := false
