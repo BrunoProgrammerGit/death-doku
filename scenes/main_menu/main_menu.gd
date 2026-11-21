@@ -5,7 +5,6 @@ const SURFACE := Color("#FAF6EC")
 const TEXT := Color("#1E1815")
 const MUTED := Color("#6E6259")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
-const OfflineDemoCase = preload("res://data/OfflineDemoCase.gd")
 const LocalPlayerData = preload("res://scenes/user/LocalPlayerData.gd")
 const MENU_BUTTON_SIZE := Vector2(250, 50)
 const MENU_TITLE_SPACING := 36.0
@@ -47,7 +46,20 @@ func _build_interface() -> void:
 	footer.add_theme_font_size_override("font_size", 12)
 	footer.add_theme_color_override("font_color", SURFACE.darkened(0.08))
 	content.add_child(footer)
+
 	PIXEL_UI_STYLE.add_shadow_overlay(self)
+	var language_button := _make_menu_button(_language_button_text(), Color("#E6C792"))
+	language_button.name = "LanguageButton"
+	language_button.z_index = 21
+	language_button.custom_minimum_size = Vector2(56, 38)
+	language_button.add_theme_font_size_override("font_size", 12)
+	language_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+	language_button.offset_left = -80
+	language_button.offset_top = -58
+	language_button.offset_right = -24
+	language_button.offset_bottom = -20
+	language_button.pressed.connect(_toggle_language)
+	add_child(language_button)
 
 func _build_menu() -> VBoxContainer:
 	var menu := VBoxContainer.new()
@@ -99,17 +111,6 @@ func _build_menu() -> VBoxContainer:
 		menu.add_child(button)
 		main_buttons.append(button)
 
-	var navigation := GridContainer.new()
-	navigation.columns = 3
-	navigation.add_theme_constant_override("h_separation", 8)
-	navigation.add_theme_constant_override("v_separation", 8)
-	menu.add_child(navigation)
-	_add_navigation_button(navigation, tr("UI_TUTORIAL"), _start_tutorial)
-	_add_navigation_button(navigation, tr("PROFILE_ACHIEVEMENTS"), _open_achievements)
-	_add_navigation_button(navigation, tr("MENU_LEADERBOARD"), _open_leaderboard)
-	_add_navigation_button(navigation, tr("MENU_HISTORY"), _open_history)
-	_add_navigation_button(navigation, _language_button_text(), _toggle_language)
-
 	status_label = Label.new()
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status_label.add_theme_font_size_override("font_size", 12)
@@ -117,13 +118,6 @@ func _build_menu() -> VBoxContainer:
 	menu.add_child(status_label)
 	return menu
 
-
-func _add_navigation_button(parent: GridContainer, label_text: String, handler: Callable) -> void:
-	var button := _make_menu_button(label_text, Color("#E6C792"))
-	button.custom_minimum_size = Vector2(148, 38)
-	button.add_theme_font_size_override("font_size", 13)
-	button.pressed.connect(handler)
-	parent.add_child(button)
 
 func _make_vertical_offset_slot(content: Control, offset_y: float, slot_name: String) -> CenterContainer:
 	var slot := CenterContainer.new()
@@ -141,15 +135,18 @@ func _make_vertical_offset_slot(content: Control, offset_y: float, slot_name: St
 	call_deferred("_configure_vertical_offset_slot", slot, offset_content, content)
 	return slot
 
+
 func _configure_vertical_offset_slot(slot: CenterContainer, offset_content: Control, content: Control) -> void:
 	var content_height := content.get_combined_minimum_size().y
 	slot.custom_minimum_size.y = content_height
 	offset_content.custom_minimum_size.y = content_height
 
+
 func _make_menu_button(label_text: String, color: Color) -> Button:
 	var button := Button.new()
 	button.text = label_text
 	button.custom_minimum_size = MENU_BUTTON_SIZE
+	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	button.add_theme_font_size_override("font_size", 17)
 	button.add_theme_color_override("font_color", TEXT)
 	button.add_theme_color_override("font_hover_color", TEXT)
@@ -164,6 +161,7 @@ func _make_menu_button(label_text: String, color: Color) -> Button:
 	button.add_theme_stylebox_override("disabled", PIXEL_UI_STYLE.button(Color("#E8E2D6")))
 	return button
 
+
 func _start_game(mode: String = "classic") -> void:
 	APIService.selected_mode = mode
 	var change_error := get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
@@ -171,41 +169,8 @@ func _start_game(mode: String = "classic") -> void:
 		push_error("Could not open the case library scene: %s" % error_string(change_error))
 
 
-func _start_tutorial() -> void:
-	var demo_case := OfflineDemoCase.load_document()
-	if demo_case.is_empty():
-		push_error("The tutorial case could not be loaded.")
-		return
-	demo_case["offlineDemo"] = true
-	demo_case["localTutorial"] = true
-	demo_case["is_tutorial_mode"] = true
-	APIService.selected_mode = "classic"
-	APIService.selected_case = demo_case
-	var change_error := get_tree().change_scene_to_file("res://scenes/board/GameBoard.tscn")
-	if change_error != OK:
-		push_error("Could not open the tutorial scene: %s" % error_string(change_error))
-
-
-func _open_achievements() -> void:
-	_open_screen("res://scenes/user/Achievements.tscn")
-
-
-func _open_leaderboard() -> void:
-	_open_screen("res://scenes/user/Leaderboard.tscn")
-
-
-func _open_history() -> void:
-	_open_screen("res://scenes/user/History.tscn")
-
-
-func _open_screen(scene_path: String) -> void:
-	var change_error := get_tree().change_scene_to_file(scene_path)
-	if change_error != OK:
-		push_error("Could not open screen %s: %s" % [scene_path, error_string(change_error)])
-
-
 func _language_button_text() -> String:
-	return "IDIOMA · EN" if TranslationServer.get_locale().begins_with("es") else "LANGUAGE · ES"
+	return "es" if TranslationServer.get_locale().begins_with("es") else "en"
 
 
 func _toggle_language() -> void:
@@ -216,6 +181,7 @@ func _toggle_language() -> void:
 	var reload_error := get_tree().reload_current_scene()
 	if reload_error != OK:
 		push_error("Could not refresh the menu language: %s" % error_string(reload_error))
+
 
 func _animate_main_buttons() -> void:
 	for index in main_buttons.size():

@@ -35,6 +35,30 @@ func _run() -> void:
 		play_button != null and play_button.pressed.is_connected(Callable(menu, "_start_game")),
 		"play button is connected to its handler"
 	)
+	TestSupport.check(
+		buttons.size() == 3,
+		"main menu keeps only the compact game-mode buttons"
+	)
+	for button_value in buttons:
+		var mode_button := button_value as Button
+		TestSupport.check(
+			mode_button.custom_minimum_size == Vector2(250, 50)
+				and mode_button.size_flags_horizontal == Control.SIZE_SHRINK_CENTER
+				and mode_button.size.x <= 250.0,
+			"main-menu mode buttons retain their compact fixed size"
+		)
+	var language_button := menu.find_child("LanguageButton", true, false) as Button
+	TestSupport.check(
+		language_button != null
+			and language_button.anchor_left == 1.0
+			and language_button.anchor_top == 1.0
+			and language_button.custom_minimum_size == Vector2(56, 38)
+			and language_button.text == String(menu.call("_language_button_text"))
+			and language_button.text in ["es", "en"]
+			and language_button.position.x >= menu.size.x - 88.0
+			and language_button.position.y >= menu.size.y - 70.0,
+		"compact language selector shows the active locale acronym at bottom-right"
+	)
 	play_button.pressed.emit()
 	for _frame in 30:
 		if current_scene != null and current_scene.scene_file_path == CASE_LIBRARY_SCENE:

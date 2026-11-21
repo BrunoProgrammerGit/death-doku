@@ -60,6 +60,12 @@ func _return_to_case_library() -> void:
 		push_error("Could not return to the case library: %s" % error_string(error))
 
 
+func _open_history() -> void:
+	var error := get_tree().change_scene_to_file("res://scenes/user/History.tscn")
+	if error != OK:
+		push_error("Could not open profile history: %s" % error_string(error))
+
+
 func _build_interface() -> void:
 	PIXEL_UI_STYLE.add_background(self, 0.42)
 	var margin := MarginContainer.new()
@@ -140,6 +146,9 @@ func _build_interface() -> void:
 	_stats_list = VBoxContainer.new()
 	_stats_list.add_child(_field_label(tr("PROFILE_NO_STATS")))
 	profile_box.add_child(_stats_list)
+	var history_button := _button(tr("MENU_HISTORY"))
+	history_button.pressed.connect(_open_history)
+	profile_box.add_child(history_button)
 
 	var achievements_panel := _panel()
 	achievements_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL

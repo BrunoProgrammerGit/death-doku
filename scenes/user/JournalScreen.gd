@@ -111,9 +111,14 @@ func _title() -> String:
 
 
 func _return_to_menu() -> void:
-	var error := get_tree().change_scene_to_file("res://scenes/main_menu/main_menu.tscn")
+	var destination := (
+		"res://scenes/user/UserProfile.tscn"
+		if screen_type == "history"
+		else "res://scenes/main_menu/main_menu.tscn"
+	)
+	var error := get_tree().change_scene_to_file(destination)
 	if error != OK:
-		push_error("Could not return to the main menu: %s" % error_string(error))
+		push_error("Could not return from journal screen: %s" % error_string(error))
 
 
 func _on_achievements_loaded(entries: Array) -> void:
