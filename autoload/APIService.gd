@@ -18,6 +18,8 @@ extends Node
 
 signal api_error(status_code: int, message: String)
 signal offline_mode_changed(enabled: bool)
+signal backend_unavailable(status_code: int)
+signal backend_available()
 
 signal auth_login_succeeded(user: Dictionary)
 signal auth_registered(user: Dictionary)
@@ -56,6 +58,7 @@ signal timed_match_finished(result: Dictionary)
 signal versus_matches_loaded(matches: Array)
 signal versus_match_created(match_data: Dictionary)
 signal versus_match_joined(match_data: Dictionary)
+signal versus_match_cancelled(match_data: Dictionary)
 signal versus_progress_received(progress: Dictionary)
 signal versus_result_received(result: Dictionary)
 signal match_saga_status_received(status: Dictionary)
@@ -64,6 +67,7 @@ signal profile_loaded(profile: Dictionary)
 signal profile_stats_loaded(stats: Dictionary)
 signal achievements_loaded(achievements: Array)
 signal ranking_loaded(entries: Array)
+signal history_loaded(entries: Array)
 
 ## Emitted when an in-flight refresh finishes. Private to the client: screens
 ## must not depend on it.
@@ -113,9 +117,11 @@ var _device_code: String = ""
 var _device_expires_at: float = 0.0
 var _device_interval: int = DEVICE_MIN_INTERVAL
 var _device_http: HTTPRequest
+var _device_poll_timer: Timer
 var _case_library_request_id: int = 0
 var _case_detail_request_id: int = 0
 var _case_hint_request_id: int = 0
+var _retry_action: Callable
 
 
 func _ready() -> void:
@@ -127,6 +133,27 @@ func _ready() -> void:
 
 func has_session() -> bool:
 	return not access_token.is_empty()
+
+
+func set_retry_action(action: Callable) -> void:
+	_retry_action = action
+
+
+func clear_retry_action() -> void:
+	_retry_action = Callable()
+
+
+func can_retry_last_request() -> bool:
+	return _retry_action.is_valid()
+
+
+func retry_last_request() -> bool:
+	if not _retry_action.is_valid():
+		return false
+	var action := _retry_action
+	_retry_action = Callable()
+	action.call_deferred()
+	return true
 
 
 func clear_session() -> void:
@@ -223,6 +250,7 @@ func _adopt_dev_session() -> void:
 
 
 func load_current_user() -> void:
+	set_retry_action(Callable(self, "_load_current_user_async"))
 	_load_current_user_async()
 
 
@@ -273,10 +301,12 @@ func _fetch_current_user(report_errors: bool) -> Dictionary:
 
 func load_case_library(category: String = "", difficulty: String = "") -> void:
 	_case_library_request_id += 1
+	set_retry_action(Callable(self, "load_case_library").bind(category, difficulty))
 	_load_case_library_async(category, difficulty, _case_library_request_id)
 
 
 func load_user_stats() -> void:
+	set_retry_action(Callable(self, "_load_user_stats_async"))
 	_load_user_stats_async()
 
 
@@ -328,6 +358,7 @@ func _load_case_library_async(category: String, difficulty: String, request_id: 
 
 func load_case(case_id: String) -> void:
 	_case_detail_request_id += 1
+	set_retry_action(Callable(self, "load_case").bind(case_id))
 	_load_case_async(case_id, _case_detail_request_id)
 
 
@@ -357,11 +388,15 @@ func _load_case_async(case_id: String, request_id: int) -> void:
 	# Never let a malformed public response expose private answer data to screens.
 	case_data.erase("solution")
 	case_data.erase("killerId")
+	case_data.erase("is_tutorial_mode")
+	case_data.erase("localTutorial")
+	case_data.erase("offlineDemo")
 	case_loaded.emit(case_data)
 
 
 func request_case_hint(case_id: String, level: int) -> void:
 	_case_hint_request_id += 1
+	set_retry_action(Callable(self, "request_case_hint").bind(case_id, level))
 	_request_case_hint_async(case_id, level, _case_hint_request_id)
 
 
@@ -436,6 +471,7 @@ func _is_case_request_current(scope: String, request_id: int) -> bool:
 
 
 func start_classic_match(case_id: String) -> void:
+	set_retry_action(Callable(self, "start_classic_match").bind(case_id))
 	_start_classic_match_async(case_id.strip_edges())
 
 
@@ -475,6 +511,11 @@ func submit_classic_attempt(
 	var resolved_attempt_id := attempt_id.strip_edges()
 	if resolved_attempt_id.is_empty():
 		resolved_attempt_id = _new_uuid()
+	set_retry_action(
+		Callable(self, "_submit_classic_attempt_async").bind(
+			match_id.strip_edges(), positions.duplicate(true), resolved_attempt_id
+		)
+	)
 	_submit_classic_attempt_async(match_id.strip_edges(), positions, resolved_attempt_id)
 	return resolved_attempt_id
 
@@ -517,15 +558,89 @@ func _new_uuid() -> String:
 
 
 func load_user_achievements() -> void:
-	_not_implemented("load_user_achievements")
+	set_retry_action(Callable(self, "_load_user_achievements_async"))
+	_load_user_achievements_async()
 
 
-func load_ranking(_limit: int = 10) -> void:
-	_not_implemented("load_ranking")
+func _load_user_achievements_async() -> void:
+	var result := await _api_request(
+		HTTPClient.METHOD_GET, "/usuarios/users/me/achievements", {}, null, "message"
+	)
+	if _directory_request_failed(result, "load_user_achievements"):
+		return
+	var data: Variant = result.get("data", null)
+	if not data is Array:
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	achievements_loaded.emit(data)
 
 
-func set_tutorial_completed(_completed: bool) -> void:
-	_not_implemented("set_tutorial_completed")
+func load_ranking(limit: int = 10) -> void:
+	if limit < 1 or limit > 50:
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	set_retry_action(Callable(self, "load_ranking").bind(limit))
+	_load_ranking_async(limit)
+
+
+func _load_ranking_async(limit: int) -> void:
+	var result := await _api_request(
+		HTTPClient.METHOD_GET, "/partidas/matches/ranking", {"limit": limit}, null, "detail"
+	)
+	if _directory_request_failed(result, "load_ranking"):
+		return
+	var data: Variant = result.get("data", null)
+	if not data is Array:
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	ranking_loaded.emit(data)
+
+
+func load_match_history() -> void:
+	set_retry_action(Callable(self, "_load_match_history_async"))
+	_load_match_history_async()
+
+
+func _load_match_history_async() -> void:
+	var result := await _api_request(
+		HTTPClient.METHOD_GET, "/partidas/matches/history/me", {}, null, "detail"
+	)
+	if _directory_request_failed(result, "load_match_history"):
+		return
+	var data: Variant = result.get("data", null)
+	if not data is Array:
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	history_loaded.emit(data)
+
+
+func _directory_request_failed(result: Dictionary, _feature: String) -> bool:
+	if bool(result.get("transport_error", false)):
+		api_error.emit(0, "CONNECTION_ERROR")
+		return true
+	var status := int(result.get("status", 0))
+	if status < 200 or status >= 300:
+		api_error.emit(status, str(result.get("message", _stable_code(status))))
+		return true
+	return false
+
+
+func set_tutorial_completed(completed: bool) -> void:
+	set_retry_action(Callable(self, "set_tutorial_completed").bind(completed))
+	_set_tutorial_completed_async(completed)
+
+
+func _set_tutorial_completed_async(completed: bool) -> void:
+	var result := await _api_request(
+		HTTPClient.METHOD_PUT, "/usuarios/users/me/tutorial", {}, {"completed": completed}, "message"
+	)
+	if bool(result.get("transport_error", false)):
+		api_error.emit(0, "CONNECTION_ERROR")
+	elif int(result.get("status", 0)) < 200 or int(result.get("status", 0)) >= 300:
+		api_error.emit(
+			int(result.get("status", 0)),
+			str(result.get("message", _stable_code(int(result.get("status", 0)))))
+		)
 
 
 # --- Authentication (Keycloak device authorization grant) --------------------
@@ -609,7 +724,18 @@ func _on_device_start_completed(
 
 
 func _schedule_device_poll(generation: int) -> void:
-	await get_tree().create_timer(float(_device_interval)).timeout
+	_stop_device_poll_timer()
+	var timer := Timer.new()
+	timer.one_shot = true
+	timer.wait_time = float(_device_interval)
+	timer.timeout.connect(_on_device_poll_timer_timeout.bind(generation), CONNECT_ONE_SHOT)
+	_device_poll_timer = timer
+	add_child(timer)
+	timer.start()
+
+
+func _on_device_poll_timer_timeout(generation: int) -> void:
+	_stop_device_poll_timer()
 	if not _device_polling or generation != _device_generation:
 		return
 	if Time.get_unix_time_from_system() >= _device_expires_at:
@@ -723,6 +849,7 @@ func cancel_device_login() -> void:
 	_device_code = ""
 	_device_expires_at = 0.0
 	_device_interval = DEVICE_MIN_INTERVAL
+	_stop_device_poll_timer()
 	_abort_device_http()
 
 
@@ -737,8 +864,16 @@ func _fail_device_login(generation: int, code: String) -> void:
 	_device_code = ""
 	_device_expires_at = 0.0
 	_device_interval = DEVICE_MIN_INTERVAL
+	_stop_device_poll_timer()
 	_abort_device_http()
 	device_auth_failed.emit(code)
+
+
+func _stop_device_poll_timer() -> void:
+	if is_instance_valid(_device_poll_timer):
+		_device_poll_timer.stop()
+		_device_poll_timer.queue_free()
+	_device_poll_timer = null
 
 
 func _new_device_http() -> HTTPRequest:
@@ -779,6 +914,7 @@ func _client_id_value() -> String:
 ## name up to 100 characters and an avatar up to 255; the name is mandatory.
 ## Emits auth_registered with the updated profile on success.
 func update_profile(name: String, avatar: String) -> void:
+	set_retry_action(Callable(self, "update_profile").bind(name, avatar))
 	_update_profile_async(name, avatar)
 
 
@@ -823,6 +959,7 @@ func _update_profile_async(name: String, avatar: String) -> void:
 ## Kept for compatibility with the avatar-only flow. New screens should call
 ## update_profile() so the name and avatar are saved in one request.
 func update_avatar(avatar_path: String) -> void:
+	set_retry_action(Callable(self, "update_avatar").bind(avatar_path))
 	_update_avatar_async(avatar_path)
 
 
@@ -866,38 +1003,54 @@ func register_user(
 
 
 func start_timed_match(case_id: String, time_limit_seconds: int) -> void:
+	set_retry_action(Callable(self, "start_timed_match").bind(case_id, time_limit_seconds))
 	_start_timed_match_async(case_id.strip_edges(), time_limit_seconds)
 
 
 func finish_timed_match(match_id: String, payload: Dictionary) -> void:
+	set_retry_action(Callable(self, "finish_timed_match").bind(match_id, payload.duplicate(true)))
 	_finish_timed_match_async(match_id.strip_edges(), payload)
 
 
 func create_versus_match() -> void:
+	set_retry_action(Callable(self, "create_versus_match"))
 	_create_versus_match_async()
 
 
 func join_versus_match(match_id: String) -> void:
+	set_retry_action(Callable(self, "join_versus_match").bind(match_id))
 	_join_versus_match_async(match_id.strip_edges())
 
 
+func cancel_versus_match(match_id: String) -> void:
+	set_retry_action(Callable(self, "cancel_versus_match").bind(match_id))
+	_cancel_versus_match_async(match_id.strip_edges())
+
+
 func load_open_versus_matches() -> void:
+	set_retry_action(Callable(self, "load_open_versus_matches"))
 	_load_open_versus_matches_async()
 
 
 func update_versus_progress(match_id: String, progress: float) -> void:
+	set_retry_action(Callable(self, "update_versus_progress").bind(match_id, progress))
 	_update_versus_progress_async(match_id.strip_edges(), progress)
 
 
 func load_versus_progress(match_id: String) -> void:
+	set_retry_action(Callable(self, "load_versus_progress").bind(match_id))
 	_load_versus_progress_async(match_id.strip_edges())
 
 
 func submit_versus_solution(match_id: String, payload: Dictionary) -> void:
+	set_retry_action(
+		Callable(self, "submit_versus_solution").bind(match_id, payload.duplicate(true))
+	)
 	_submit_versus_solution_async(match_id.strip_edges(), payload)
 
 
 func load_match_saga_status(match_id: String) -> void:
+	set_retry_action(Callable(self, "load_match_saga_status").bind(match_id))
 	_load_match_saga_status_async(match_id.strip_edges())
 
 
@@ -968,6 +1121,30 @@ func _join_versus_match_async(match_id: String) -> void:
 		api_error.emit(502, "INVALID_RESPONSE")
 		return
 	versus_match_joined.emit(payload)
+
+
+func _cancel_versus_match_async(match_id: String) -> void:
+	if match_id.is_empty():
+		api_error.emit(400, "BAD_REQUEST")
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_DELETE,
+		"/partidas/matches/versus/" + match_id.uri_encode(),
+		{},
+		null,
+		"detail"
+	)
+	if _match_request_failed(result):
+		return
+	var payload: Variant = result.get("data", null)
+	if (
+		not payload is Dictionary
+		or SafeText.text(payload.get("matchId"), "") != match_id
+		or SafeText.text(payload.get("status"), "").to_upper() != "CANCELLED"
+	):
+		api_error.emit(502, "INVALID_RESPONSE")
+		return
+	versus_match_cancelled.emit(payload)
 
 
 func _load_open_versus_matches_async() -> void:
@@ -1184,6 +1361,7 @@ func _send(
 	var error := http.request(url, headers, method, payload)
 	if error != OK:
 		http.queue_free()
+		backend_unavailable.emit(0)
 		return _transport_failure(track_offline)
 
 	var completed: Array = await http.request_completed
@@ -1194,9 +1372,13 @@ func _send(
 	var status := int(completed[1])
 	var raw_body: PackedByteArray = completed[3]
 	if result_code != HTTPRequest.RESULT_SUCCESS:
+		backend_unavailable.emit(0)
 		return _transport_failure(track_offline)
 
 	var data: Variant = _parse_body(raw_body)
+	if status < 500:
+		clear_retry_action()
+		backend_available.emit()
 	if status >= 200 and status < 300:
 		if track_offline:
 			_set_offline_mode(false)
@@ -1207,6 +1389,8 @@ func _send(
 			"message": "",
 			"transport_error": false,
 		}
+	if status >= 500:
+		backend_unavailable.emit(status)
 	return {
 		"status": status,
 		"data": data,

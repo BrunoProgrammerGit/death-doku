@@ -13,8 +13,10 @@ const BoardPositionState = preload("res://scenes/board/BoardPositionState.gd")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 const PIXEL_ICON_SCRIPT = preload("res://scenes/board/PixelArtIcon.gd")
 const TUTORIAL_OVERLAY_SCRIPT = preload("res://scenes/board/TutorialOverlay.gd")
+const LocalPlayerData = preload("res://scenes/user/LocalPlayerData.gd")
 
 var case_data: Dictionary = {}
+var is_tutorial_mode: bool = false
 var cells: Array[DeathDokuBoardCell] = []
 var positions: Array[Dictionary]:
 	get:
@@ -47,6 +49,17 @@ var _poll_elapsed: float = 0.0
 var _result_open: bool = false
 var _result_dialog_shown: bool = false
 var _request_started: bool = false
+var _timed_out: bool = false
+var _versus_cancel_in_flight: bool = false
+var _cancel_versus_when_created: bool = false
+var _versus_opponent_name: String = ""
+var _waiting_state_key: String = "BOARD_WAITING_FOR_MATCH"
+var _waiting_animation_elapsed: float = 0.0
+var _waiting_dots: int = 0
+var _modal_layer: CanvasLayer
+var _waiting_overlay: Control
+var _waiting_message: Label
+var _waiting_cancel_button: Button
 ## Set on auth_logged_out: stops timers/polling and blocks every server send.
 var _session_ended: bool = false
 var _saga_match_id: String = ""
@@ -59,6 +72,7 @@ var _folder_case_metadata: Label
 var _object_legend: PanelContainer
 var _status: Label
 var _timer_label: Label
+var _versus_status_label: Label
 var _characters: GridContainer
 var _clues: VBoxContainer
 var _occupiable_legend: HFlowContainer
@@ -80,12 +94,17 @@ var _draft_toggle: Button
 var _erase_toggle: Button
 var _auto_x_toggle: Button
 var _action_row: HBoxContainer
+var _validate_button: Button
+var _saga_button: Button
+var _saga_panel: PanelContainer
+var _saga_step_labels: Array[Label] = []
+var _saga_step_states: Array[String] = ["PENDING", "PENDING", "PENDING"]
+var _saga_layer: CanvasLayer
 var _tutorial_overlay: CanvasLayer
 var _tutorial_result_dialog: Window
 var _tutorial_pending: bool = false
 var _tutorial_completed: bool = false
 var _opponent_progress: ProgressBar
-var _progress_label: Label
 var _board_scroll: ScrollContainer
 var _map_overlay_layer: Control
 var _case_grid_revision: int = 0
@@ -103,6 +122,7 @@ func _ready() -> void:
 	if case_data.is_empty() or not case_data.has("id"):
 		_status.text = tr("BOARD_SELECT_CASE")
 		return
+	is_tutorial_mode = bool(case_data.get("is_tutorial_mode", false))
 	_case_title.text = SafeText.text(case_data.get("title"), tr("BOARD_TITLE"))
 	if _case_title.text == tr("BOARD_TITLE"):
 		_case_title.text = SafeText.text(case_data.get("name"), tr("BOARD_TITLE"))
@@ -120,12 +140,28 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_timed_match_started = false
+	if is_inside_tree():
+		get_viewport().gui_cancel_drag()
+	APIService.clear_retry_action()
 	_disconnect_api_signals()
 
 
 func _process(delta: float) -> void:
 	if _session_ended or case_data.is_empty():
 		return
+	if _timed_out:
+		_update_timer()
+		return
+	if is_instance_valid(_waiting_overlay) and _waiting_overlay.visible:
+		_waiting_animation_elapsed += delta
+		if _waiting_state_key == "BOARD_VERSUS_CONNECTED":
+			if _waiting_animation_elapsed >= 1.4:
+				_hide_versus_waiting()
+		elif _waiting_animation_elapsed >= 0.4:
+			_waiting_animation_elapsed = 0.0
+			_waiting_dots = (_waiting_dots + 1) % 4
+			_waiting_message.text = tr(_waiting_state_key) + ".".repeat(_waiting_dots)
 	if not _saga_match_id.is_empty():
 		_saga_poll_elapsed += delta
 		if _saga_poll_elapsed >= 1.5 and not _saga_request_in_flight:
@@ -213,9 +249,36 @@ func _build_interface() -> void:
 	_timer_label.add_theme_color_override("font_color", INK)
 	_timer_label.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.paper_panel(4.0))
 	header.add_child(_timer_label)
+	_versus_status_label = Label.new()
+	_versus_status_label.visible = false
+	_versus_status_label.custom_minimum_size.x = 130
+	_versus_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_versus_status_label.add_theme_font_size_override("font_size", 12)
+	_versus_status_label.add_theme_color_override("font_color", INK)
+	header.add_child(_versus_status_label)
+	_opponent_progress = ProgressBar.new()
+	_opponent_progress.custom_minimum_size = Vector2(90, 14)
+	_opponent_progress.max_value = 1.0
+	_opponent_progress.show_percentage = false
+	_opponent_progress.visible = false
+	_opponent_progress.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var progress_background := PIXEL_UI_STYLE.flat_panel(
+		Color("#E6C792"), 0.0, Color("#2B211B"), Vector2.ZERO
+	)
+	progress_background.set_border_width_all(2)
+	var progress_fill := PIXEL_UI_STYLE.flat_panel(
+		Color("#3D6B4F"), 0.0, Color("#2B211B"), Vector2.ZERO
+	)
+	progress_fill.set_border_width_all(0)
+	_opponent_progress.add_theme_stylebox_override("background", progress_background)
+	_opponent_progress.add_theme_stylebox_override("fill", progress_fill)
+	header.add_child(_opponent_progress)
 	var tutorial_button := _button(tr("UI_TUTORIAL"))
 	tutorial_button.pressed.connect(_show_tutorial)
 	header.add_child(tutorial_button)
+	_saga_button = _button(tr("BOARD_SAGA_PANEL_BUTTON"))
+	_saga_button.pressed.connect(_toggle_saga_panel)
+	header.add_child(_saga_button)
 	var back_button := _button(tr("UI_BACK"))
 	back_button.pressed.connect(_leave_board)
 	header.add_child(back_button)
@@ -358,9 +421,9 @@ func _build_interface() -> void:
 	var hint_button := _button(tr("BOARD_GET_HINT"))
 	hint_button.pressed.connect(_request_hint)
 	_action_row.add_child(hint_button)
-	var validate_button := _button(tr("BOARD_VALIDATE"), true)
-	validate_button.pressed.connect(_validate_solution)
-	_action_row.add_child(validate_button)
+	_validate_button = _button(tr("BOARD_VALIDATE"), true)
+	_validate_button.pressed.connect(_validate_solution)
+	_action_row.add_child(_validate_button)
 
 	var footer := HBoxContainer.new()
 	layout.add_child(footer)
@@ -369,18 +432,105 @@ func _build_interface() -> void:
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_status.add_theme_color_override("font_color", INK)
 	footer.add_child(_status)
-	_progress_label = Label.new()
-	_progress_label.text = tr("BOARD_RIVAL_PROGRESS")
-	_progress_label.visible = false
-	_progress_label.add_theme_color_override("font_color", INK)
-	footer.add_child(_progress_label)
-	_opponent_progress = ProgressBar.new()
-	_opponent_progress.custom_minimum_size.x = 180
-	_opponent_progress.max_value = 1.0
-	_opponent_progress.visible = false
-	footer.add_child(_opponent_progress)
 	_update_responsive_layout()
 	_build_case_folder_transition()
+	_build_versus_waiting_overlay()
+	_build_saga_panel()
+
+
+func _build_saga_panel() -> void:
+	_saga_layer = CanvasLayer.new()
+	_saga_layer.layer = 115
+	add_child(_saga_layer)
+	_saga_panel = PanelContainer.new()
+	_saga_panel.name = "SagaStatusPanel"
+	_saga_panel.custom_minimum_size = Vector2(340, 178)
+	_saga_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_saga_panel.offset_left = -364
+	_saga_panel.offset_top = 58
+	_saga_panel.offset_right = -24
+	_saga_panel.offset_bottom = 236
+	_saga_panel.visible = false
+	_saga_panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(8.0))
+	_saga_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_saga_layer.add_child(_saga_panel)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 6)
+	_saga_panel.add_child(content)
+	var heading := HBoxContainer.new()
+	content.add_child(heading)
+	var title := Label.new()
+	title.text = tr("BOARD_SAGA_PANEL_TITLE")
+	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_color_override("font_color", INK)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(title)
+	var close_button := _button(tr("UI_CLOSE"))
+	close_button.custom_minimum_size = Vector2(78, 28)
+	close_button.pressed.connect(func(): _saga_panel.visible = false)
+	heading.add_child(close_button)
+	for step_key in [
+		"BOARD_SAGA_STEP_VALIDATE",
+		"BOARD_SAGA_STEP_HISTORY",
+		"BOARD_SAGA_STEP_REWARDS"
+	]:
+		var step_label := Label.new()
+		step_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		step_label.add_theme_font_size_override("font_size", 13)
+		step_label.add_theme_color_override("font_color", INK)
+		content.add_child(step_label)
+		_saga_step_labels.append(step_label)
+	_render_saga_panel()
+
+
+func _toggle_saga_panel() -> void:
+	if is_instance_valid(_saga_panel):
+		_saga_panel.visible = not _saga_panel.visible
+
+
+func _set_saga_steps(validation: String, history: String, rewards: String) -> void:
+	_saga_step_states = [validation, history, rewards]
+	_render_saga_panel()
+
+
+func _render_saga_panel() -> void:
+	if _saga_step_labels.size() != 3:
+		return
+	var step_keys := [
+		"BOARD_SAGA_STEP_VALIDATE",
+		"BOARD_SAGA_STEP_HISTORY",
+		"BOARD_SAGA_STEP_REWARDS"
+	]
+	for index in 3:
+		var state := _saga_step_states[index]
+		var state_key := "BOARD_SAGA_STATUS_" + state
+		var step_label := _saga_step_labels[index]
+		step_label.text = "%s  ·  %s" % [tr(step_keys[index]), tr(state_key)]
+		match state:
+			"COMPLETED":
+				step_label.add_theme_color_override("font_color", Color("#3D6B4F"))
+			"FAILED":
+				step_label.add_theme_color_override("font_color", Color("#A63228"))
+			"COMPENSATED":
+				step_label.add_theme_color_override("font_color", Color("#7A6855"))
+			_:
+				step_label.add_theme_color_override("font_color", INK)
+
+
+func _set_validation_pending(pending: bool) -> void:
+	if not is_instance_valid(_validate_button):
+		return
+	_validate_button.disabled = pending
+	_validate_button.text = tr("BOARD_VALIDATING") if pending else tr("BOARD_VALIDATE")
+
+
+func _retry_validation() -> void:
+	if _timed_out or _session_ended:
+		return
+	_request_started = false
+	_result_open = false
+	_set_validation_pending(false)
+	_validate_solution()
 
 
 func _build_object_legend() -> PanelContainer:
@@ -504,6 +654,99 @@ func _build_case_folder_transition() -> void:
 	_folder_transition_cover_title.add_theme_font_size_override("font_size", 29)
 	_folder_transition_cover_title.add_theme_color_override("font_color", INK)
 	cover_content.add_child(_folder_transition_cover_title)
+
+
+func _build_versus_waiting_overlay() -> void:
+	_modal_layer = CanvasLayer.new()
+	_modal_layer.layer = 100
+	add_child(_modal_layer)
+	_waiting_overlay = Control.new()
+	_waiting_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_waiting_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	_waiting_overlay.visible = false
+	_modal_layer.add_child(_waiting_overlay)
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color("#1E1815", 0.62)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	_waiting_overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_waiting_overlay.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(420, 190)
+	panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(18.0))
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	center.add_child(panel)
+	var content := VBoxContainer.new()
+	content.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_theme_constant_override("separation", 14)
+	panel.add_child(content)
+	var title := Label.new()
+	title.text = tr("BOARD_VERSUS_WAIT_TITLE")
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 21)
+	title.add_theme_color_override("font_color", INK)
+	content.add_child(title)
+	_waiting_message = Label.new()
+	_waiting_message.text = tr(_waiting_state_key)
+	_waiting_message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_waiting_message.add_theme_color_override("font_color", INK)
+	content.add_child(_waiting_message)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.add_child(actions)
+	_waiting_cancel_button = _button(tr("BOARD_CANCEL_MATCH"))
+	_waiting_cancel_button.pressed.connect(_cancel_versus_waiting)
+	actions.add_child(_waiting_cancel_button)
+
+
+func _show_versus_waiting(state_key: String) -> void:
+	_waiting_state_key = state_key
+	_waiting_dots = 0
+	_waiting_animation_elapsed = 0.0
+	_waiting_message.text = tr(_waiting_state_key)
+	_waiting_cancel_button.disabled = false
+	_waiting_overlay.visible = true
+
+
+func _hide_versus_waiting() -> void:
+	if is_instance_valid(_waiting_overlay):
+		_waiting_overlay.visible = false
+
+
+func _show_versus_connected(display_name: String) -> void:
+	_waiting_state_key = "BOARD_VERSUS_CONNECTED"
+	_waiting_animation_elapsed = 0.0
+	_waiting_cancel_button.disabled = true
+	_waiting_message.text = tr(_waiting_state_key) % display_name
+	_waiting_overlay.visible = true
+
+
+func _cancel_versus_waiting() -> void:
+	if _versus_cancel_in_flight:
+		return
+	if versus_match_id.is_empty():
+		_cancel_versus_when_created = true
+		_waiting_cancel_button.disabled = true
+		_waiting_state_key = "BOARD_CANCELLING_MATCH"
+		_waiting_message.text = tr(_waiting_state_key)
+		return
+	_versus_cancel_in_flight = true
+	_waiting_cancel_button.disabled = true
+	_waiting_state_key = "BOARD_CANCELLING_MATCH"
+	_waiting_message.text = tr(_waiting_state_key)
+	APIService.cancel_versus_match(versus_match_id)
+
+
+func _on_versus_match_cancelled(_match_data: Dictionary) -> void:
+	_versus_cancel_in_flight = false
+	_cancel_versus_when_created = false
+	_versus_waiting = false
+	versus_match_id = ""
+	_hide_versus_waiting()
+	_return_to_main_menu()
 
 
 func _position_folder_panel(panel: Control, panel_size: Vector2) -> void:
@@ -667,6 +910,7 @@ func _connect_api_signals() -> void:
 	APIService.versus_matches_loaded.connect(_on_open_matches_loaded)
 	APIService.versus_match_created.connect(_on_versus_match_ready)
 	APIService.versus_match_joined.connect(_on_versus_match_ready)
+	APIService.versus_match_cancelled.connect(_on_versus_match_cancelled)
 	APIService.versus_progress_received.connect(_on_versus_progress_received)
 	APIService.versus_result_received.connect(_on_versus_result_received)
 	APIService.match_saga_status_received.connect(_on_match_saga_status_received)
@@ -685,6 +929,7 @@ func _disconnect_api_signals() -> void:
 	_disconnect_signal(APIService.versus_matches_loaded, _on_open_matches_loaded)
 	_disconnect_signal(APIService.versus_match_created, _on_versus_match_ready)
 	_disconnect_signal(APIService.versus_match_joined, _on_versus_match_ready)
+	_disconnect_signal(APIService.versus_match_cancelled, _on_versus_match_cancelled)
 	_disconnect_signal(APIService.versus_progress_received, _on_versus_progress_received)
 	_disconnect_signal(APIService.versus_result_received, _on_versus_result_received)
 	_disconnect_signal(APIService.match_saga_status_received, _on_match_saga_status_received)
@@ -768,6 +1013,10 @@ func _on_case_loaded(dto: Dictionary) -> void:
 	_rendered_case_id = new_case_id
 	_versus_pending_case_id = ""
 	case_data = dto
+	is_tutorial_mode = (
+		new_case_id == OfflineDemoCase.CASE_ID
+		and (bool(dto.get("localTutorial", false)) or bool(dto.get("offlineDemo", false)))
+	)
 	APIService.selected_case = dto
 	_case_title.text = SafeText.text(dto.get("title"), tr("BOARD_TITLE"))
 	if is_instance_valid(_folder_transition_title):
@@ -786,7 +1035,11 @@ func _on_case_loaded(dto: Dictionary) -> void:
 	var local_practice := APIService.offline_mode or bool(dto.get("offlineDemo", false))
 	_tutorial_pending = (
 		new_case_id == OfflineDemoCase.CASE_ID
-		and (APIService.offline_mode or bool(dto.get("offlineDemo", false)))
+		and (
+			is_tutorial_mode
+			or APIService.offline_mode
+			or bool(dto.get("offlineDemo", false))
+		)
 	)
 	_status.text = tr("OFFLINE_DEMO_STATUS") if local_practice else tr("BOARD_READY")
 	if local_practice:
@@ -799,9 +1052,10 @@ func _on_case_loaded(dto: Dictionary) -> void:
 	elif APIService.selected_mode == "timed":
 		APIService.start_timed_match(SafeText.text(dto.get("id"), ""), time_limit_seconds)
 	elif APIService.selected_mode == "versus":
-		_progress_label.visible = true
+		_versus_status_label.visible = true
 		_opponent_progress.visible = true
 		if versus_match_id.is_empty():
+			_show_versus_waiting("BOARD_WAITING_FOR_MATCH")
 			if not APIService.access_token.is_empty():
 				APIService.load_current_user()
 			APIService.load_open_versus_matches()
@@ -809,6 +1063,8 @@ func _on_case_loaded(dto: Dictionary) -> void:
 			_versus_case_pending = false
 			_versus_waiting = false
 			_status.text = tr("BOARD_VERSUS_READY")
+			if not _versus_opponent_name.is_empty():
+				_show_versus_connected(_versus_opponent_name)
 			_send_versus_progress()
 	elif APIService.selected_mode == "classic" and not APIService.access_token.is_empty():
 		APIService.start_classic_match(SafeText.text(dto.get("id"), ""))
@@ -1531,7 +1787,7 @@ func _add_clue_card(text: String) -> void:
 
 
 func assign_character(cell: DeathDokuBoardCell, character: Dictionary) -> bool:
-	if _versus_waiting or _versus_case_pending:
+	if _timed_out or _versus_waiting or _versus_case_pending:
 		return false
 	var dragged_character_id := SafeText.text(character.get("id"), "")
 	if dragged_character_id.is_empty():
@@ -1561,6 +1817,8 @@ func assign_character(cell: DeathDokuBoardCell, character: Dictionary) -> bool:
 
 
 func can_place_character(cell: DeathDokuBoardCell, character_id: String) -> bool:
+	if _timed_out:
+		return false
 	if erase_mode:
 		return false
 	if draft_mode:
@@ -1627,7 +1885,7 @@ func _mark_auto_x_for_row_and_column(placed_cell: DeathDokuBoardCell) -> void:
 
 
 func _on_cell_pressed(cell: DeathDokuBoardCell) -> void:
-	if _versus_waiting or _versus_case_pending:
+	if _timed_out or _versus_waiting or _versus_case_pending:
 		return
 	selected_cell = cell
 	if erase_mode:
@@ -1688,7 +1946,7 @@ func _character_by_id(character_id: String) -> Dictionary:
 
 
 func _validate_solution() -> void:
-	if _session_ended or case_data.is_empty() or _request_started or _tutorial_completed:
+	if _session_ended or _timed_out or case_data.is_empty() or _request_started or _tutorial_completed:
 		return
 	if APIService.selected_mode == "versus" and (_versus_waiting or _versus_case_pending):
 		return
@@ -1696,16 +1954,24 @@ func _validate_solution() -> void:
 		_validate_tutorial_solution()
 		return
 	_request_started = true
+	_set_validation_pending(true)
+	APIService.set_retry_action(Callable(self, "_retry_validation"))
 	_status.text = tr("BOARD_CHECKING")
+	if APIService.selected_mode == "versus":
+		_versus_status_label.text = tr("BOARD_DEDUCTION_SENT")
 	if APIService.selected_mode == "versus":
 		if versus_match_id.is_empty():
 			_request_started = false
+			_set_validation_pending(false)
+			APIService.clear_retry_action()
 			_status.text = tr("BOARD_WAITING_FOR_MATCH")
 			return
 		APIService.submit_versus_solution(versus_match_id, _solution_payload())
 	elif APIService.selected_mode == "classic":
 		if APIService.classic_match_id.is_empty():
 			_request_started = false
+			_set_validation_pending(false)
+			APIService.clear_retry_action()
 			_status.text = tr("BOARD_WAITING_FOR_MATCH")
 			return
 		classic_attempt_id = APIService.submit_classic_attempt(
@@ -1718,19 +1984,23 @@ func _validate_solution() -> void:
 			or APIService.offline_mode
 		):
 			_request_started = false
+			_set_validation_pending(false)
+			APIService.clear_retry_action()
 			_status.text = tr("OFFLINE_DEMO_STATUS")
 			return
 		_result_open = true
 		APIService.finish_timed_match(timed_match_id, _solution_payload())
 	else:
 		_request_started = false
+		_set_validation_pending(false)
+		APIService.clear_retry_action()
 		_status.text = tr("BOARD_CASE_INVALID")
 
 
 func _is_local_tutorial() -> bool:
 	return (
-		bool(case_data.get("localTutorial", false))
-		or SafeText.text(case_data.get("id"), "") == OfflineDemoCase.CASE_ID
+		SafeText.text(case_data.get("id"), "") == OfflineDemoCase.CASE_ID
+		and (bool(case_data.get("localTutorial", false)) or bool(case_data.get("offlineDemo", false)))
 	)
 
 
@@ -1798,6 +2068,21 @@ func _validate_tutorial_solution() -> void:
 
 	_tutorial_completed = true
 	case_data["tutorialCompleted"] = true
+	is_tutorial_mode = true
+	LocalPlayerData.mark_tutorial_completed()
+	if APIService.has_session():
+		APIService.set_tutorial_completed(true)
+	LocalPlayerData.record_game(
+		{
+			"caseId": SafeText.text(case_data.get("id"), OfflineDemoCase.CASE_ID),
+			"title": SafeText.text(case_data.get("title"), tr("TUTORIAL_TITLE")),
+			"mode": "tutorial",
+			"result": "WON",
+			"won": true,
+			"timeSeconds": elapsed_seconds,
+			"timestamp": int(Time.get_unix_time_from_system())
+		}
+	)
 	_status.text = tr("TUTORIAL_COMPLETE_STATUS")
 	_show_tutorial_completion(murderer_id)
 
@@ -1914,6 +2199,8 @@ func _on_classic_attempt_finished(result: Dictionary) -> void:
 	var valid := bool(result.get("valid", false))
 	var status := SafeText.text(result.get("status"), "")
 	if valid and status.to_upper() == "FINISHED":
+		APIService.clear_retry_action()
+		_set_saga_steps("COMPLETED", "PENDING", "PENDING")
 		var final_result := {
 			"won": true,
 			"timeSeconds": elapsed_seconds,
@@ -1926,8 +2213,11 @@ func _on_classic_attempt_finished(result: Dictionary) -> void:
 			_show_result(true, final_result)
 		classic_attempt_id = ""
 		return
+	APIService.clear_retry_action()
+	_set_validation_pending(false)
 	classic_attempt_id = ""
 	if not valid:
+		_set_saga_steps("FAILED", "PENDING", "PENDING")
 		_status.text = tr("BOARD_NOT_SOLVED")
 		for cell in cells:
 				if not cell.character_id.is_empty():
@@ -1937,7 +2227,7 @@ func _on_classic_attempt_finished(result: Dictionary) -> void:
 
 
 func _request_hint() -> void:
-	if _session_ended or case_data.is_empty():
+	if _session_ended or _timed_out or case_data.is_empty():
 		return
 	APIService.request_case_hint(SafeText.text(case_data.get("id"), ""), hint_level)
 	hint_level += 1
@@ -1970,33 +2260,39 @@ func _on_timed_match_created(match_data: Dictionary) -> void:
 		APIService.api_error.emit(0, "La partida contrarreloj no devolvió matchId.")
 		return
 	_timed_match_started = true
-	var started_at := SafeText.text(match_data.get("startedAt"), "")
-	var deadline := SafeText.text(match_data.get("deadline"), "")
-	if not started_at.is_empty() and not deadline.is_empty():
-		var started_unix := Time.get_unix_time_from_datetime_string(started_at)
-		_timed_deadline_unix = Time.get_unix_time_from_datetime_string(deadline)
-		if started_unix > 0 and _timed_deadline_unix > started_unix:
-			_server_clock_offset = float(started_unix - Time.get_unix_time_from_system())
+	var started_unix := SafeText.integer(match_data.get("startedAt"), 0)
+	_timed_deadline_unix = SafeText.integer(match_data.get("deadline"), 0)
+	if started_unix > 0 and _timed_deadline_unix > started_unix:
+		_server_clock_offset = float(started_unix - Time.get_unix_time_from_system())
 	_status.text = tr("BOARD_TIMED_STARTED")
 
 
 func _finish_timed_match() -> void:
-	if _session_ended or _request_started:
+	if _session_ended or _timed_out:
 		return
-	if APIService.offline_mode or APIService.access_token.is_empty():
-		_status.text = tr("OFFLINE_DEMO_STATUS")
-		return
-	if timed_match_id.is_empty():
-		_status.text = tr("BOARD_WAITING_FOR_MATCH")
-		return
+	_timed_out = true
 	_result_open = true
-	_request_started = true
-	APIService.finish_timed_match(timed_match_id, _solution_payload())
+	_request_started = false
+	_timed_match_started = false
+	_update_timer()
+	_lock_board_interaction()
+	_show_pixel_modal(
+		tr("BOARD_TIMEOUT_TITLE"),
+		tr("BOARD_TIMEOUT_BODY"),
+		[
+			{"text": tr("BOARD_TIMEOUT_RETRY"), "action": _retry_board, "primary": true},
+			{"text": tr("BOARD_RETURN_MENU"), "action": _return_to_main_menu, "primary": false}
+		]
+	)
 
 
 func _on_timed_match_finished(result: Dictionary) -> void:
-	if _session_ended:
+	if _session_ended or _timed_out:
 		return
+	_request_started = false
+	_timed_match_started = false
+	APIService.clear_retry_action()
+	_set_saga_steps("COMPLETED", "PENDING", "PENDING")
 	if SafeText.text(result.get("sagaStatus"), "PENDING") == "PENDING":
 		_begin_saga_wait(timed_match_id, result)
 	else:
@@ -2018,10 +2314,12 @@ func _on_open_matches_loaded(matches: Array) -> void:
 	if not versus_match_id.is_empty():
 		if own_match_is_waiting:
 			_status.text = tr("BOARD_WAITING_FOR_OPPONENT")
+			_show_versus_waiting("BOARD_WAITING_FOR_OPPONENT")
 		elif _versus_waiting:
 			_versus_waiting = false
 			_versus_case_pending = true
 			_status.text = tr("BOARD_LOADING_CASE")
+			_show_versus_waiting("BOARD_JOINING_MATCH")
 			APIService.load_versus_progress(versus_match_id)
 		return
 	for match_dto: Variant in matches:
@@ -2032,11 +2330,13 @@ func _on_open_matches_loaded(matches: Array) -> void:
 			continue
 		_versus_case_pending = true
 		_versus_joining_match_id = candidate_id
+		_show_versus_waiting("BOARD_JOINING_MATCH")
 		APIService.join_versus_match(candidate_id)
 		_status.text = tr("BOARD_JOINING_MATCH")
 		return
 	if versus_match_id.is_empty():
 		_versus_case_pending = true
+		_show_versus_waiting("BOARD_CREATING_MATCH")
 		APIService.create_versus_match()
 		_status.text = tr("BOARD_CREATING_MATCH")
 
@@ -2050,7 +2350,22 @@ func _on_versus_match_ready(match_data: Dictionary) -> void:
 	if _versus_waiting:
 		_versus_case_pending = false
 		_status.text = tr("BOARD_WAITING_FOR_OPPONENT")
+		_show_versus_waiting("BOARD_WAITING_FOR_OPPONENT")
+		if _cancel_versus_when_created:
+			_cancel_versus_waiting()
 	else:
+		if _cancel_versus_when_created:
+			_cancel_versus_when_created = false
+			_hide_versus_waiting()
+			_return_to_main_menu()
+			return
+		_versus_opponent_name = SafeText.text(
+			match_data.get("player1Name")
+			if SafeText.text(match_data.get("player1"), "") == APIService.current_user_id
+			else match_data.get("player2Name"),
+			tr("BOARD_VERSUS_OPPONENT")
+		)
+		_show_versus_connected(_versus_opponent_name)
 		_versus_case_pending = true
 		_adopt_versus_case(SafeText.text(match_data.get("caseId"), ""))
 
@@ -2064,6 +2379,8 @@ func _adopt_versus_case(case_id: String) -> void:
 		_versus_waiting = false
 		_versus_pending_case_id = ""
 		_status.text = tr("BOARD_VERSUS_READY")
+		_versus_status_label.text = _versus_opponent_name
+		_show_versus_connected(_versus_opponent_name)
 		_send_versus_progress()
 		return
 	if case_id == _versus_pending_case_id:
@@ -2086,6 +2403,7 @@ func _send_versus_progress() -> void:
 		or _versus_case_pending
 	):
 		return
+	_versus_status_label.text = tr("BOARD_RIVAL_INVESTIGATING")
 	var occupable_cells := 0
 	for cell in cells:
 		if cell.occupable:
@@ -2107,22 +2425,24 @@ func _on_versus_progress_received(progress: Dictionary) -> void:
 	_versus_case_pending = false
 	_versus_waiting = false
 	_versus_pending_case_id = ""
+	_versus_opponent_name = SafeText.text(
+		progress.get("opponentName"), tr("BOARD_VERSUS_OPPONENT")
+	)
 	_status.text = tr("BOARD_VERSUS_READY")
 	_opponent_progress.value = clampf(SafeText.number(progress.get("rival"), 0.0), 0.0, 1.0)
-	_progress_label.text = (
-		"%s: %d%%" % [tr("BOARD_RIVAL_PROGRESS"), roundi(_opponent_progress.value * 100.0)]
-	)
-	if SafeText.number(progress.get("me"), 0.0) > 0.0:
-		_status.text = (
-			"%s: %d%%"
-			% [tr("BOARD_MY_PROGRESS"), roundi(SafeText.number(progress.get("me"), 0.0) * 100.0)]
-		)
+	_versus_status_label.text = "%s %d%%" % [
+		_versus_opponent_name, roundi(_opponent_progress.value * 100.0)
+	]
+	_show_versus_connected(_versus_opponent_name)
 
 
 func _on_versus_result_received(result: Dictionary) -> void:
 	if _session_ended:
 		return
 	_request_started = false
+	APIService.clear_retry_action()
+	_set_saga_steps("COMPLETED", "PENDING", "PENDING")
+	_versus_status_label.text = tr("BOARD_DEDUCTION_SENT")
 	if SafeText.text(result.get("sagaStatus"), "PENDING") == "PENDING":
 		_begin_saga_wait(versus_match_id, result)
 	else:
@@ -2143,6 +2463,9 @@ func _begin_saga_wait(match_id: String, result: Dictionary) -> void:
 	_saga_request_in_flight = true
 	_result_open = true
 	_status.text = tr("BOARD_SAGA_PENDING")
+	_set_saga_steps("COMPLETED", "PENDING", "PENDING")
+	_saga_panel.visible = true
+	_set_validation_pending(true)
 	APIService.load_match_saga_status(match_id)
 
 
@@ -2154,6 +2477,8 @@ func _on_match_saga_status_received(saga: Dictionary) -> void:
 		"PENDING":
 			_status.text = tr("BOARD_SAGA_PENDING")
 		"CONFIRMED":
+			_set_saga_steps("COMPLETED", "COMPLETED", "COMPLETED")
+			_merge_versus_saga_result(saga)
 			var results: Variant = saga.get("results", [])
 			if results is Array:
 				for player_result: Variant in results:
@@ -2172,16 +2497,62 @@ func _on_match_saga_status_received(saga: Dictionary) -> void:
 			_pending_saga_result["sagaUpdatedAt"] = saga.get("updatedAt")
 			_saga_match_id = ""
 			_saga_request_in_flight = false
+			_set_validation_pending(false)
 			_show_result(bool(_pending_saga_result.get("won", false)), _pending_saga_result)
 		"CANCELLED":
+			_set_saga_steps("COMPLETED", "COMPENSATED", "COMPENSATED")
+			_merge_versus_saga_result(saga)
 			_pending_saga_result["sagaStatus"] = "CANCELLED"
 			_saga_match_id = ""
 			_saga_request_in_flight = false
+			_set_validation_pending(false)
 			_status.text = tr("BOARD_SAGA_CANCELLED")
 			_show_result(bool(_pending_saga_result.get("won", false)), _pending_saga_result)
 
 
+func _merge_versus_saga_result(saga: Dictionary) -> void:
+	if APIService.selected_mode != "versus":
+		return
+	for key in [
+		"caseId",
+		"winnerId",
+		"winnerName",
+		"player1",
+		"player2",
+		"player1Name",
+		"player2Name",
+		"timeSeconds",
+		"playerTimes",
+		"solution"
+	]:
+		if saga.has(key):
+			_pending_saga_result[key] = saga[key]
+
+
 func _on_api_error(status_code: int, message: String) -> void:
+	if _cancel_versus_when_created:
+		_cancel_versus_when_created = false
+		_hide_versus_waiting()
+		_return_to_main_menu()
+		return
+	if _versus_cancel_in_flight:
+		_versus_cancel_in_flight = false
+		if status_code == 409:
+			_versus_waiting = false
+			_hide_versus_waiting()
+			APIService.load_versus_progress(versus_match_id)
+		else:
+			_waiting_cancel_button.disabled = false
+			_waiting_state_key = "BOARD_WAITING_FOR_OPPONENT"
+			_waiting_message.text = tr(_waiting_state_key)
+		return
+	if _request_started:
+		_request_started = false
+		_set_validation_pending(false)
+		if status_code != 0 and status_code < 500:
+			APIService.clear_retry_action()
+		if APIService.selected_mode == "timed" and not _timed_out:
+			_result_open = false
 	if APIService.selected_mode == "versus" and status_code == 409:
 		if not _versus_joining_match_id.is_empty():
 			_versus_skipped_matches[_versus_joining_match_id] = true
@@ -2189,6 +2560,7 @@ func _on_api_error(status_code: int, message: String) -> void:
 			_versus_case_pending = false
 			_versus_pending_case_id = ""
 			_status.text = message
+			_show_versus_waiting("BOARD_WAITING_FOR_MATCH")
 			APIService.load_open_versus_matches()
 			return
 		_versus_case_pending = false
@@ -2259,7 +2631,8 @@ func _on_logged_out() -> void:
 	_timed_match_started = false
 	_opponent_progress.value = 0.0
 	_opponent_progress.visible = false
-	_progress_label.visible = false
+	_versus_status_label.visible = false
+	_hide_versus_waiting()
 	if is_instance_valid(_status):
 		_status.text = tr("ERROR_SESSION_EXPIRED")
 
@@ -2267,11 +2640,33 @@ func _on_logged_out() -> void:
 func _show_result(won: bool, result: Dictionary) -> void:
 	if _result_dialog_shown:
 		return
+	APIService.clear_retry_action()
+	_set_validation_pending(false)
 	_result_open = true
 	_result_dialog_shown = true
+	_timed_match_started = false
 	var winner_id := SafeText.text(result.get("winnerId"), "")
 	if not winner_id.is_empty() and not APIService.current_user_id.is_empty():
 		won = winner_id == APIService.current_user_id
+	LocalPlayerData.record_game(
+		{
+			"matchId": SafeText.text(result.get("matchId"), ""),
+			"caseId": SafeText.text(case_data.get("id"), ""),
+			"title": SafeText.text(case_data.get("title"), tr("CASES_UNTITLED")),
+			"mode": APIService.selected_mode,
+			"result": "WON" if won else "LOST",
+			"won": won,
+			"timeSeconds": SafeText.integer(result.get("timeSeconds"), elapsed_seconds),
+			"timestamp": int(Time.get_unix_time_from_system())
+		}
+	)
+	if APIService.selected_mode == "versus":
+		_show_pixel_modal(
+			tr("BOARD_VERSUS_RESULT_TITLE"),
+			_format_versus_result(won, result),
+			[{"text": tr("BOARD_RETURN_MENU"), "action": _return_to_main_menu, "primary": true}]
+		)
+		return
 	var dialog := AcceptDialog.new()
 	dialog.title = tr("BOARD_CASE_CLEARED") if won else tr("BOARD_NOT_SOLVED")
 	var outcome_text := (
@@ -2304,6 +2699,145 @@ func _update_timer() -> void:
 		_remaining_seconds() if APIService.selected_mode == "timed" else elapsed_seconds
 	)
 	_timer_label.text = "%02d:%02d" % [int(displayed_seconds / 60), displayed_seconds % 60]
+	var background := Color("#FAF6EC")
+	var border := Color("#2B211B")
+	var font_color := INK
+	if APIService.selected_mode == "timed" and displayed_seconds <= 10:
+		border = Color("#C93B2B")
+		font_color = Color("#C93B2B")
+	elif APIService.selected_mode == "timed" and displayed_seconds < 30:
+		background = Color("#F5D78E")
+	var timer_style := PIXEL_UI_STYLE.flat_panel(background, 4.0, border)
+	timer_style.set_border_width_all(2)
+	timer_style.anti_aliasing = false
+	_timer_label.add_theme_stylebox_override("normal", timer_style)
+	_timer_label.add_theme_color_override("font_color", font_color)
+
+
+func _format_versus_result(won: bool, result: Dictionary) -> String:
+	var lines: Array[String] = []
+	var player1_name := SafeText.text(result.get("player1Name"), tr("BOARD_VERSUS_OPPONENT"))
+	var player2_name := SafeText.text(result.get("player2Name"), tr("BOARD_VERSUS_OPPONENT"))
+	var winner_id := SafeText.text(result.get("winnerId"), "")
+	var player1_id := SafeText.text(result.get("player1"), "")
+	var winner_name := SafeText.text(result.get("winnerName"), "")
+	if winner_name.is_empty():
+		winner_name = player1_name if winner_id == player1_id else player2_name
+	lines.append(tr("BOARD_VERSUS_WINNER") % winner_name)
+	if won:
+		lines.append(tr("BOARD_RESULT_WIN"))
+	else:
+		lines.append(tr("BOARD_RESULT_LOSS"))
+	var winner_time := SafeText.integer(result.get("timeSeconds"), -1)
+	var winner_time_text := (
+		_format_clock(winner_time)
+		if winner_time >= 0
+		else tr("BOARD_TIME_UNAVAILABLE")
+	)
+	lines.append("%s: %s" % [player1_name, winner_time_text if winner_id == player1_id else tr("BOARD_TIME_UNAVAILABLE")])
+	lines.append("%s: %s" % [player2_name, winner_time_text if winner_id != player1_id else tr("BOARD_TIME_UNAVAILABLE")])
+	if result.has("caseId"):
+		lines.append("%s: %s" % [tr("BOARD_CASE_FILE"), SafeText.text(case_data.get("title"), tr("BOARD_TITLE"))])
+	var solution: Variant = result.get("solution", [])
+	if solution is Array and not solution.is_empty():
+		lines.append("")
+		lines.append(tr("BOARD_VERSUS_SOLUTION"))
+		for position: Variant in solution:
+			if not position is Dictionary:
+				continue
+			var character_id := SafeText.text(position.get("characterId"), "")
+			var character := _character_by_id(character_id)
+			var character_name := SafeText.text(
+				character.get("name"), character_id if not character_id.is_empty() else tr("CHARACTER_UNKNOWN")
+			)
+			var x := SafeText.integer(position.get("x"), 0) - _api_x_offset
+			var y := SafeText.integer(position.get("y"), 0) - _api_y_offset
+			lines.append("%s: %d, %d" % [character_name, x + 1, y + 1])
+	return "\n".join(lines)
+
+
+func _format_clock(seconds: int) -> String:
+	return "%02d:%02d" % [int(seconds / 60), seconds % 60]
+
+
+func _show_pixel_modal(title_text: String, body_text: String, buttons: Array[Dictionary]) -> void:
+	_clear_pixel_modal()
+	var layer := CanvasLayer.new()
+	layer.layer = 120
+	add_child(layer)
+	_modal_layer = layer
+	var overlay := Control.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(overlay)
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color("#1E1815", 0.72)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(500, 220)
+	panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(18.0))
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	center.add_child(panel)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 12)
+	panel.add_child(content)
+	var title := Label.new()
+	title.text = title_text
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 22)
+	title.add_theme_color_override("font_color", INK)
+	content.add_child(title)
+	var body := Label.new()
+	body.text = body_text
+	body.custom_minimum_size.x = 440
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.add_theme_color_override("font_color", INK)
+	content.add_child(body)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 10)
+	content.add_child(actions)
+	for button_spec in buttons:
+		var button := _button(SafeText.text(button_spec.get("text"), tr("UI_BACK")), bool(button_spec.get("primary", false)))
+		var action: Callable = button_spec.get("action", Callable())
+		button.pressed.connect(_on_pixel_modal_action.bind(action))
+		actions.add_child(button)
+
+
+func _on_pixel_modal_action(action: Callable) -> void:
+	_clear_pixel_modal()
+	if action.is_valid():
+		action.call()
+
+
+func _clear_pixel_modal() -> void:
+	if is_instance_valid(_modal_layer):
+		_modal_layer.queue_free()
+	_modal_layer = null
+
+
+func _lock_board_interaction() -> void:
+	get_viewport().gui_cancel_drag()
+	for cell in cells:
+		cell.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for control in find_children("*", "BaseButton", true, false):
+		(control as BaseButton).disabled = true
+
+
+func _retry_board() -> void:
+	var error := get_tree().reload_current_scene()
+	if error != OK:
+		push_error("Could not reload the game board: %s" % error_string(error))
+
+
+func _return_to_main_menu() -> void:
+	_change_scene("res://scenes/main_menu/main_menu.tscn")
 
 
 func _remaining_seconds() -> int:
@@ -2341,7 +2875,15 @@ func _solution_payload() -> Dictionary:
 
 
 func _leave_board() -> void:
-	get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
+	_timed_match_started = false
+	get_viewport().gui_cancel_drag()
+	_change_scene("res://scenes/cases/CaseLibrary.tscn")
+
+
+func _change_scene(scene_path: String) -> void:
+	var error := get_tree().change_scene_to_file(scene_path)
+	if error != OK:
+		push_error("Could not open scene %s: %s" % [scene_path, error_string(error)])
 
 
 func _panel() -> PanelContainer:

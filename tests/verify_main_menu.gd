@@ -16,6 +16,15 @@ func _run() -> void:
 	await process_frame
 
 	var buttons: Array = menu.get("main_buttons")
+	var logo := menu.find_child("MenuLogo", true, false) as HBoxContainer
+	var footer := menu.find_child("MenuFooter", true, false) as Label
+	TestSupport.check(
+		logo != null
+			and (logo.get_child(1) as Label).get_theme_color("font_color") == Color("#FAF6EC")
+			and footer != null
+			and footer.get_theme_color("font_color") == Color("#FAF6EC").darkened(0.08),
+		"main-menu logo and footer contrast with the dark investigation backdrop"
+	)
 	TestSupport.check(not buttons.is_empty(), "main menu creates its play button")
 	if buttons.is_empty():
 		quit(TestSupport.finish("verify_main_menu"))

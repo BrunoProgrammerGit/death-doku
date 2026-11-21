@@ -22,6 +22,7 @@ func _run() -> void:
 	root.add_child(_board)
 	await process_frame
 	await process_frame
+	_test_saga_panel()
 	_test_position_state()
 	_test_updated_visual_assets()
 	await _test_case_folder_transition()
@@ -33,10 +34,37 @@ func _run() -> void:
 	await _test_erase_mode()
 	await _test_case_reset()
 	await _test_versus_server_assignment()
+	_test_timed_countdown_and_expiry()
 	var exit_code := TestSupport.finish("verify_board")
 	_board.queue_free()
 	await process_frame
 	quit(exit_code)
+
+
+func _test_saga_panel() -> void:
+	var panel := _board.get("_saga_panel") as PanelContainer
+	var button := _board.get("_saga_button") as Button
+	TestSupport.check(
+		is_instance_valid(panel) and not panel.visible and is_instance_valid(button),
+		"board exposes a hidden, accessible pixel-art saga panel"
+	)
+	_board.call("_toggle_saga_panel")
+	TestSupport.check(panel.visible, "saga panel toggles open from its header button")
+	_board.call("_set_saga_steps", "COMPLETED", "COMPENSATED", "COMPENSATED")
+	var rows: Array = _board.get("_saga_step_labels")
+	TestSupport.check(
+		rows.size() == 3
+		and rows[1].text.contains(tr("BOARD_SAGA_STATUS_COMPENSATED"))
+		and rows[2].get_theme_color("font_color") == Color("#7A6855"),
+		"saga panel shows compensated steps with a distinct audit status"
+	)
+	_board.call("_set_validation_pending", true)
+	var validate_button := _board.get("_validate_button") as Button
+	TestSupport.check(
+		validate_button.disabled and validate_button.text == tr("BOARD_VALIDATING"),
+		"validation disables and relabels the submit button while pending"
+	)
+	_board.call("_set_validation_pending", false)
 
 
 func _test_position_state() -> void:
@@ -933,6 +961,54 @@ func _test_versus_server_assignment() -> void:
 		_board.get("case_data").get("id") == "server-assigned-case",
 		"versus replaces the initially selected case"
 	)
+
+
+func _test_timed_countdown_and_expiry() -> void:
+	_api.set("selected_mode", "timed")
+	var now := int(Time.get_unix_time_from_system())
+	_board.call(
+		"_on_timed_match_created",
+		{"matchId": "timed-integer-clock", "startedAt": now, "deadline": now + 300}
+	)
+	TestSupport.check(
+		_board.get("_timed_deadline_unix") == now + 300,
+		"timed mode reads Unix integer timestamps from the backend"
+	)
+
+	_board.set("_timed_deadline_unix", now + 20)
+	_board.call("_update_timer")
+	var timer := _board.get("_timer_label") as Label
+	var warning_style := timer.get_theme_stylebox("normal") as StyleBoxFlat
+	TestSupport.check(
+		warning_style.bg_color == Color("#F5D78E"),
+		"timed countdown uses an amber background under 30 seconds"
+	)
+	_board.set("_timed_deadline_unix", now + 8)
+	_board.call("_update_timer")
+	var critical_style := timer.get_theme_stylebox("normal") as StyleBoxFlat
+	TestSupport.check(
+		critical_style.border_color == Color("#C93B2B"),
+		"timed countdown uses a red border in the final 10 seconds"
+	)
+
+	_board.set("_timed_deadline_unix", now - 1)
+	_board.call("_finish_timed_match")
+	TestSupport.check(_board.get("_timed_out"), "expired timed match is locked idempotently")
+	TestSupport.check(
+		is_instance_valid(_board.get("_modal_layer")),
+		"timeout displays the pixel-art result modal"
+	)
+	TestSupport.check(
+		_board.get("_timed_match_started") == false,
+		"timeout stops the local match clock"
+	)
+	TestSupport.check(timer.text == "00:00", "expired timed countdown is displayed as 00:00")
+	var timed_cells: Array = _board.get("cells")
+	if not timed_cells.is_empty():
+		TestSupport.check(
+			(timed_cells[0] as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE,
+			"timeout blocks board cell input"
+		)
 
 
 func _test_object_legend_deduplication() -> void:

@@ -521,6 +521,10 @@ func _test_user_profile_nulls() -> void:
 			and (profile.get("_login_panel") as PanelContainer).get_theme_stylebox("panel") is StyleBoxTexture,
 		"profile screen uses the shared pixel-paper theme"
 	)
+	TestSupport.check(
+		(profile.get("_profile_name") as Label).autowrap_mode == TextServer.AUTOWRAP_WORD_SMART,
+		"profile names wrap instead of overrunning their paper panel"
+	)
 	var fixtures := [
 		{"label": "no name", "profile": {"name": null, "username": "ana", "avatar": DEFAULT_AVATAR}, "expected": "Jugador"},
 		{"label": "no avatar", "profile": {"name": "Ana", "username": "ana", "avatar": null}, "expected": "Ana"},
@@ -563,7 +567,17 @@ func _test_user_profile_nulls() -> void:
 		[{"title": null, "name": null, "description": null}]
 	)
 	_api.ranking_loaded.emit(
-		[{"username": null, "name": null, "experience": null, "xp": null}]
+		[
+			{"username": null, "name": null, "experience": null, "xp": null},
+			{"username": "Detective".repeat(12), "experience": 100}
+		]
+	)
+	await process_frame
+	var ranking_list := profile.get("_ranking_list") as VBoxContainer
+	TestSupport.check(
+		ranking_list.get_child_count() == 2
+			and (ranking_list.get_child(1) as Label).autowrap_mode == TextServer.AUTOWRAP_WORD_SMART,
+		"long ranking names wrap within the responsive profile panel"
 	)
 	TestSupport.assert_no_forbidden_text(profile, "UserProfile never renders null")
 	await _drop(profile)

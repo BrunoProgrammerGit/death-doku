@@ -1,11 +1,12 @@
 extends Control
 
 const GOLD := Color("#da8d30")
-const GOLD_DARK := Color("#71491E")
-const SURFACE := Color("#F8F3E8")
+const SURFACE := Color("#FAF6EC")
 const TEXT := Color("#1E1815")
 const MUTED := Color("#6E6259")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
+const OfflineDemoCase = preload("res://data/OfflineDemoCase.gd")
+const LocalPlayerData = preload("res://scenes/user/LocalPlayerData.gd")
 const MENU_BUTTON_SIZE := Vector2(250, 50)
 const MENU_TITLE_SPACING := 36.0
 const MENU_LOGO_OFFSET_Y := 20
@@ -40,13 +41,12 @@ func _build_interface() -> void:
 	center.add_child(_build_menu())
 
 	var footer := Label.new()
+	footer.name = "MenuFooter"
 	footer.text = tr("MENU_FOOTER")
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_theme_font_size_override("font_size", 12)
-	footer.add_theme_color_override("font_color", MUTED.darkened(0.15))
+	footer.add_theme_color_override("font_color", SURFACE.darkened(0.08))
 	content.add_child(footer)
-
-	add_child(_build_action_cluster())
 	PIXEL_UI_STYLE.add_shadow_overlay(self)
 
 func _build_menu() -> VBoxContainer:
@@ -71,7 +71,7 @@ func _build_menu() -> VBoxContainer:
 	var doku := Label.new()
 	doku.text = "DOKU"
 	doku.add_theme_font_size_override("font_size", 48)
-	doku.add_theme_color_override("font_color", TEXT)
+	doku.add_theme_color_override("font_color", SURFACE)
 	logo.add_child(doku)
 	menu.add_child(_make_vertical_offset_slot(logo, MENU_LOGO_OFFSET_Y, "MenuLogoSlot"))
 
@@ -87,18 +87,43 @@ func _build_menu() -> VBoxContainer:
 	separator.custom_minimum_size.x = 130
 	menu.add_child(separator)
 
-	var play := _make_menu_button(tr("MENU_PLAY"), Color("#E6C98F"))
+	var play := _make_menu_button(tr("MENU_PLAY"), Color("#E6C792"))
 	play.pressed.connect(_start_game)
 	menu.add_child(play)
 	main_buttons.append(play)
 
-	for label_text in [tr("MENU_TIMED"), tr("MENU_VERSUS"), tr("MENU_OPTIONS")]:
-		var button := _make_menu_button(label_text, SURFACE)
-		button.pressed.connect(_show_message.bind(label_text))
+	for mode in ["timed", "versus"]:
+		var translation_key := "MENU_TIMED" if mode == "timed" else "MENU_VERSUS"
+		var button := _make_menu_button(tr(translation_key), SURFACE)
+		button.pressed.connect(_start_game.bind(mode))
 		menu.add_child(button)
 		main_buttons.append(button)
 
+	var navigation := GridContainer.new()
+	navigation.columns = 3
+	navigation.add_theme_constant_override("h_separation", 8)
+	navigation.add_theme_constant_override("v_separation", 8)
+	menu.add_child(navigation)
+	_add_navigation_button(navigation, tr("UI_TUTORIAL"), _start_tutorial)
+	_add_navigation_button(navigation, tr("PROFILE_ACHIEVEMENTS"), _open_achievements)
+	_add_navigation_button(navigation, tr("MENU_LEADERBOARD"), _open_leaderboard)
+	_add_navigation_button(navigation, tr("MENU_HISTORY"), _open_history)
+	_add_navigation_button(navigation, _language_button_text(), _toggle_language)
+
+	status_label = Label.new()
+	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.add_theme_font_size_override("font_size", 12)
+	status_label.add_theme_color_override("font_color", SURFACE)
+	menu.add_child(status_label)
 	return menu
+
+
+func _add_navigation_button(parent: GridContainer, label_text: String, handler: Callable) -> void:
+	var button := _make_menu_button(label_text, Color("#E6C792"))
+	button.custom_minimum_size = Vector2(148, 38)
+	button.add_theme_font_size_override("font_size", 13)
+	button.pressed.connect(handler)
+	parent.add_child(button)
 
 func _make_vertical_offset_slot(content: Control, offset_y: float, slot_name: String) -> CenterContainer:
 	var slot := CenterContainer.new()
@@ -121,25 +146,6 @@ func _configure_vertical_offset_slot(slot: CenterContainer, offset_content: Cont
 	slot.custom_minimum_size.y = content_height
 	offset_content.custom_minimum_size.y = content_height
 
-func _build_action_cluster() -> VBoxContainer:
-	var actions := VBoxContainer.new()
-	actions.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	actions.offset_left = -80
-	actions.offset_top = -184
-	actions.offset_right = -24
-	actions.offset_bottom = -24
-	actions.alignment = BoxContainer.ALIGNMENT_END
-	actions.add_theme_constant_override("separation", 8)
-	for item in ["♜", "?", "⚙"]:
-		var button := Button.new()
-		button.text = item
-		button.custom_minimum_size = Vector2(44, 44)
-		PIXEL_UI_STYLE.style_button(button)
-		button.add_theme_font_size_override("font_size", 20)
-		button.pressed.connect(_show_message.bind(item))
-		actions.add_child(button)
-	return actions
-
 func _make_menu_button(label_text: String, color: Color) -> Button:
 	var button := Button.new()
 	button.text = label_text
@@ -158,14 +164,58 @@ func _make_menu_button(label_text: String, color: Color) -> Button:
 	button.add_theme_stylebox_override("disabled", PIXEL_UI_STYLE.button(Color("#E8E2D6")))
 	return button
 
-func _start_game() -> void:
+func _start_game(mode: String = "classic") -> void:
+	APIService.selected_mode = mode
 	var change_error := get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
 	if change_error != OK:
 		push_error("Could not open the case library scene: %s" % error_string(change_error))
 
-func _show_message(message: String) -> void:
-	if status_label:
-		status_label.text = message + "  |  " + tr("MENU_COMING_SOON")
+
+func _start_tutorial() -> void:
+	var demo_case := OfflineDemoCase.load_document()
+	if demo_case.is_empty():
+		push_error("The tutorial case could not be loaded.")
+		return
+	demo_case["offlineDemo"] = true
+	demo_case["localTutorial"] = true
+	demo_case["is_tutorial_mode"] = true
+	APIService.selected_mode = "classic"
+	APIService.selected_case = demo_case
+	var change_error := get_tree().change_scene_to_file("res://scenes/board/GameBoard.tscn")
+	if change_error != OK:
+		push_error("Could not open the tutorial scene: %s" % error_string(change_error))
+
+
+func _open_achievements() -> void:
+	_open_screen("res://scenes/user/Achievements.tscn")
+
+
+func _open_leaderboard() -> void:
+	_open_screen("res://scenes/user/Leaderboard.tscn")
+
+
+func _open_history() -> void:
+	_open_screen("res://scenes/user/History.tscn")
+
+
+func _open_screen(scene_path: String) -> void:
+	var change_error := get_tree().change_scene_to_file(scene_path)
+	if change_error != OK:
+		push_error("Could not open screen %s: %s" % [scene_path, error_string(change_error)])
+
+
+func _language_button_text() -> String:
+	return "IDIOMA · EN" if TranslationServer.get_locale().begins_with("es") else "LANGUAGE · ES"
+
+
+func _toggle_language() -> void:
+	var locale := "en" if TranslationServer.get_locale().begins_with("es") else "es"
+	if not LocalPlayerData.save_locale(locale):
+		return
+	TranslationServer.set_locale(locale)
+	var reload_error := get_tree().reload_current_scene()
+	if reload_error != OK:
+		push_error("Could not refresh the menu language: %s" % error_string(reload_error))
 
 func _animate_main_buttons() -> void:
 	for index in main_buttons.size():
