@@ -1,4 +1,6 @@
 keys,es,en
+BOARD_CONFIRM_LEAVE_TITLE,Abandonar partida,Leave match
+BOARD_CONFIRM_LEAVE,"¿Quieres salir ahora? El progreso de esta partida activa no se conservará.","Do you want to leave now? Progress in this active match will not be saved."
 AUTH_AVATAR_OPTIONAL,Elige un retrato (opcional),Choose a portrait (optional)
 AUTH_AVATAR_PREVIEW,Seleccionar este avatar,Select this avatar
 AUTH_AVATAR_REQUIRED,Elige un retrato primero.,Choose a portrait first.
