@@ -12,6 +12,7 @@ const MENU_LOGO_OFFSET_Y := 20
 
 var status_label: Label
 var main_buttons: Array[Button] = []
+var _options_window: Window
 
 func _ready() -> void:
 	PIXEL_UI_STYLE.apply_theme(self)
@@ -48,18 +49,7 @@ func _build_interface() -> void:
 	content.add_child(footer)
 
 	PIXEL_UI_STYLE.add_shadow_overlay(self)
-	var language_button := _make_menu_button(_language_button_text(), Color("#E6C792"))
-	language_button.name = "LanguageButton"
-	language_button.z_index = 21
-	language_button.custom_minimum_size = Vector2(56, 38)
-	language_button.add_theme_font_size_override("font_size", 12)
-	language_button.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	language_button.offset_left = -80
-	language_button.offset_top = -58
-	language_button.offset_right = -24
-	language_button.offset_bottom = -20
-	language_button.pressed.connect(_toggle_language)
-	add_child(language_button)
+	_build_options_window()
 
 func _build_menu() -> VBoxContainer:
 	var menu := VBoxContainer.new()
@@ -110,6 +100,11 @@ func _build_menu() -> VBoxContainer:
 		button.pressed.connect(_start_game.bind(mode))
 		menu.add_child(button)
 		main_buttons.append(button)
+
+	var options_button := _make_menu_button(tr("MENU_OPTIONS"), SURFACE)
+	options_button.pressed.connect(_open_options)
+	menu.add_child(options_button)
+	main_buttons.append(options_button)
 
 	status_label = Label.new()
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -169,12 +164,64 @@ func _start_game(mode: String = "classic") -> void:
 		push_error("Could not open the case library scene: %s" % error_string(change_error))
 
 
-func _language_button_text() -> String:
-	return "es" if TranslationServer.get_locale().begins_with("es") else "en"
+func _build_options_window() -> void:
+	_options_window = Window.new()
+	_options_window.title = tr("MENU_OPTIONS")
+	_options_window.size = Vector2i(420, 250)
+	_options_window.min_size = Vector2i(360, 220)
+	_options_window.exclusive = true
+	_options_window.visible = false
+	_options_window.close_requested.connect(_close_options)
+	add_child(_options_window)
+	_options_window.hide()
+
+	var panel := PanelContainer.new()
+	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(10.0))
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_options_window.add_child(panel)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 20)
+	margin.add_theme_constant_override("margin_bottom", 20)
+	panel.add_child(margin)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 14)
+	margin.add_child(content)
+
+	var language_label := Label.new()
+	language_label.text = tr("OPTIONS_LANGUAGE")
+	language_label.add_theme_font_size_override("font_size", 18)
+	content.add_child(language_label)
+	var language_picker := OptionButton.new()
+	language_picker.add_item(tr("OPTIONS_SPANISH"), 0)
+	language_picker.add_item(tr("OPTIONS_ENGLISH"), 1)
+	language_picker.select(0 if TranslationServer.get_locale().begins_with("es") else 1)
+	language_picker.item_selected.connect(_on_language_selected)
+	content.add_child(language_picker)
+	var close_button := _make_menu_button(tr("UI_BACK"), Color("#E6C792"))
+	close_button.custom_minimum_size = Vector2(180, 40)
+	close_button.add_theme_font_size_override("font_size", 14)
+	close_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close_button.pressed.connect(_close_options)
+	content.add_child(close_button)
 
 
-func _toggle_language() -> void:
-	var locale := "en" if TranslationServer.get_locale().begins_with("es") else "es"
+func _open_options() -> void:
+	_options_window.popup_centered()
+
+
+func _close_options() -> void:
+	if is_instance_valid(_options_window):
+		_options_window.hide()
+
+
+func _on_language_selected(index: int) -> void:
+	var locale := "es" if index == 0 else "en"
+	if locale == TranslationServer.get_locale().left(2):
+		return
 	if not LocalPlayerData.save_locale(locale):
 		return
 	TranslationServer.set_locale(locale)

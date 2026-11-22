@@ -47,6 +47,9 @@ var _verification_uri_complete: String = ""
 
 
 func _ready() -> void:
+	# This Window is pre-instantiated by multiple screens. Keep it closed until
+	# the player explicitly chooses Sign in or Register.
+	hide()
 	title = tr("AUTH_TITLE")
 	size = Vector2i(500, 600)
 	min_size = Vector2i(420, 480)

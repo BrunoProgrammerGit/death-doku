@@ -24,6 +24,7 @@ var _case_list: GridContainer
 var _case_scroll: ScrollContainer
 var _status: Label
 var _auth_modal: Window
+var _sign_in_button: Button
 var _cases_loading := false
 var _case_summaries: Array = []
 
@@ -39,6 +40,9 @@ func _ready() -> void:
 	APIService.offline_mode_changed.connect(_on_offline_mode_changed)
 	APIService.feature_unavailable.connect(_on_feature_unavailable)
 	APIService.profile_stats_loaded.connect(_on_profile_stats_loaded)
+	APIService.auth_login_succeeded.connect(_on_login_succeeded)
+	APIService.auth_logged_out.connect(_on_logged_out)
+	_update_auth_controls()
 	_status.text = tr("CASES_LOADING")
 	_cases_loading = true
 	APIService.load_user_stats()
@@ -58,6 +62,10 @@ func _exit_tree() -> void:
 		APIService.feature_unavailable.disconnect(_on_feature_unavailable)
 	if APIService.profile_stats_loaded.is_connected(_on_profile_stats_loaded):
 		APIService.profile_stats_loaded.disconnect(_on_profile_stats_loaded)
+	if APIService.auth_login_succeeded.is_connected(_on_login_succeeded):
+		APIService.auth_login_succeeded.disconnect(_on_login_succeeded)
+	if APIService.auth_logged_out.is_connected(_on_logged_out):
+		APIService.auth_logged_out.disconnect(_on_logged_out)
 
 
 func _build_interface() -> void:
@@ -88,9 +96,9 @@ func _build_interface() -> void:
 	var tutorial_button := _button(tr("UI_TUTORIAL"))
 	tutorial_button.pressed.connect(_open_tutorial_case)
 	header.add_child(tutorial_button)
-	var sign_in := _button(tr("PROFILE_SIGN_IN"))
-	sign_in.pressed.connect(_open_auth)
-	header.add_child(sign_in)
+	_sign_in_button = _button(tr("PROFILE_SIGN_IN"))
+	_sign_in_button.pressed.connect(_open_auth)
+	header.add_child(_sign_in_button)
 	var profile_button := _button(tr("UI_PROFILE"))
 	profile_button.pressed.connect(_open_profile)
 	header.add_child(profile_button)
@@ -377,7 +385,19 @@ func _set_mode(mode: String) -> void:
 
 
 func _open_auth() -> void:
+	if APIService.has_session():
+		_update_auth_controls()
+		return
 	_auth_modal.call("open_modal")
+
+
+func _on_login_succeeded(_user: Dictionary) -> void:
+	_update_auth_controls()
+
+
+func _update_auth_controls() -> void:
+	if is_instance_valid(_sign_in_button):
+		_sign_in_button.visible = not APIService.has_session()
 
 
 func _on_api_error(status_code: int, message: String) -> void:
@@ -415,6 +435,7 @@ func _on_feature_unavailable(feature: String) -> void:
 
 ## A logout empties the library: no case from the previous player stays listed.
 func _on_logged_out() -> void:
+	_update_auth_controls()
 	_cases_loading = false
 	for child in _case_list.get_children():
 		child.queue_free()
