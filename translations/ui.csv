@@ -216,6 +216,25 @@ CASES_HOME,Hogar,Home
 CASES_OFFICES,Oficinas,Offices
 CASES_WORK,Trabajo,Work
 CASES_TOURIST,Sitios turísticos,Tourist sites
+CASES_CAT_EXTERIORES,Exteriores,Outdoors
+CASES_CAT_MUSEO,Museos,Museums
+CASES_CAT_MISTERIO,Misterio,Mystery
+CASES_CAT_HOTEL,Hoteles,Hotels
+CASES_CAT_TRANSPORTE,Transporte,Transport
+CASES_CAT_TURISMO,Turismo,Tourism
+CASES_CAT_MANSION,Mansiones,Mansions
+CASES_CAT_OCIO,Ocio,Leisure
+CASES_CAT_CIENCIA,Ciencia,Science
+CASES_CAT_CULTURA,Cultura,Culture
+CASES_CAT_CAMPO,Campo,Countryside
+CASES_CAT_HISTORIA,Historia,History
+CASES_CAT_ESPIONAJE,Espionaje,Espionage
+CASES_CAT_NAUTICA,Náutica,Maritime
+CASES_CAT_AVENTURA,Aventura,Adventure
+CASES_CAT_CRIMEN,Crimen,Crime
+CASES_CAT_CINE,Cine,Cinema
+CASES_CAT_ESPACIO,Espacio,Space
+CASES_EXPERT,Experto,Expert
 CASES_CATEGORY_UNKNOWN,Otra,Other
 CASES_DIFFICULTY_UNKNOWN,Dificultad sin especificar,Unknown difficulty
 MENU_CONFIG_MESSAGE,Configuracion del sistema,System configuration

@@ -333,12 +333,16 @@ func _load_user_stats_async() -> void:
 func _load_case_library_async(category: String, difficulty: String, request_id: int) -> void:
 	var query: Dictionary = {}
 	if not category.is_empty():
-		if category not in ["HOGAR", "OFICINAS", "TRABAJO", "TURISTICO"]:
+		if category not in [
+			"HOGAR", "OFICINAS", "TRABAJO", "TURISTICO", "EXTERIORES", "MUSEO", "MISTERIO",
+			"HOTEL", "TRANSPORTE", "TURISMO", "MANSION", "OCIO", "CIENCIA", "CULTURA",
+			"CAMPO", "HISTORIA", "ESPIONAJE", "NÁUTICA", "AVENTURA", "CRIMEN", "CINE", "ESPACIO"
+		]:
 			_emit_case_error(400, "BAD_REQUEST")
 			return
 		query["category"] = category
 	if not difficulty.is_empty():
-		if difficulty not in ["EASY", "MEDIUM", "HARD"]:
+		if difficulty not in ["EASY", "MEDIUM", "HARD", "EXPERT"]:
 			_emit_case_error(400, "BAD_REQUEST")
 			return
 		query["difficulty"] = difficulty
