@@ -2875,6 +2875,24 @@ func _solution_payload() -> Dictionary:
 
 
 func _leave_board() -> void:
+	var active_match := (
+		_timed_match_started
+		or not classic_attempt_id.is_empty()
+		or not versus_match_id.is_empty()
+	)
+	if active_match and not _result_open:
+		var dialog := ConfirmationDialog.new()
+		dialog.title = tr("BOARD_CONFIRM_LEAVE_TITLE")
+		dialog.dialog_text = tr("BOARD_CONFIRM_LEAVE")
+		dialog.confirmed.connect(_confirm_leave_board)
+		dialog.canceled.connect(func(): dialog.queue_free())
+		add_child(dialog)
+		dialog.popup_centered(Vector2(430, 180))
+		return
+	_confirm_leave_board()
+
+
+func _confirm_leave_board() -> void:
 	_timed_match_started = false
 	get_viewport().gui_cancel_drag()
 	_change_scene("res://scenes/cases/CaseLibrary.tscn")
