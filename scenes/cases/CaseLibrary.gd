@@ -52,7 +52,6 @@ func _ready() -> void:
 	APIService.feature_unavailable.connect(_on_feature_unavailable)
 	APIService.profile_stats_loaded.connect(_on_profile_stats_loaded)
 	APIService.auth_login_succeeded.connect(_on_login_succeeded)
-	APIService.auth_logged_out.connect(_on_logged_out)
 	_update_auth_controls()
 	_status.text = tr("CASES_LOADING")
 	_cases_loading = true

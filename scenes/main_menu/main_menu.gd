@@ -13,8 +13,10 @@ const MENU_LOGO_OFFSET_Y := 20
 var status_label: Label
 var main_buttons: Array[Button] = []
 var _options_window: Window
+var _language_button: Button
 
 func _ready() -> void:
+	TranslationServer.set_locale(LocalPlayerData.load_locale())
 	PIXEL_UI_STYLE.apply_theme(self)
 	_build_interface()
 	call_deferred("_animate_main_buttons")
@@ -50,6 +52,7 @@ func _build_interface() -> void:
 
 	PIXEL_UI_STYLE.add_shadow_overlay(self)
 	_build_options_window()
+	_build_language_button()
 
 func _build_menu() -> VBoxContainer:
 	var menu := VBoxContainer.new()
@@ -207,6 +210,43 @@ func _build_options_window() -> void:
 	close_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close_button.pressed.connect(_close_options)
 	content.add_child(close_button)
+
+
+func _build_language_button() -> void:
+	_language_button = Button.new()
+	_language_button.name = "LanguageButton"
+	_language_button.text = _language_button_text()
+	_language_button.custom_minimum_size = Vector2(56, 38)
+	_language_button.anchor_left = 1.0
+	_language_button.anchor_top = 1.0
+	_language_button.anchor_right = 1.0
+	_language_button.anchor_bottom = 1.0
+	_language_button.offset_left = -76.0
+	_language_button.offset_top = -58.0
+	_language_button.offset_right = -20.0
+	_language_button.offset_bottom = -20.0
+	_language_button.add_theme_font_size_override("font_size", 14)
+	_language_button.add_theme_color_override("font_color", TEXT)
+	_language_button.add_theme_stylebox_override("normal", PIXEL_UI_STYLE.button(SURFACE))
+	_language_button.add_theme_stylebox_override("hover", PIXEL_UI_STYLE.button(Color("#EFE2C4")))
+	_language_button.add_theme_stylebox_override("pressed", PIXEL_UI_STYLE.button(Color("#DFCFA9"), true))
+	_language_button.pressed.connect(_toggle_language)
+	add_child(_language_button)
+	_language_button.move_to_front()
+
+
+func _language_button_text() -> String:
+	return TranslationServer.get_locale().left(2).to_lower()
+
+
+func _toggle_language() -> void:
+	var locale := "en" if _language_button_text() == "es" else "es"
+	if not LocalPlayerData.save_locale(locale):
+		return
+	TranslationServer.set_locale(locale)
+	var reload_error := get_tree().reload_current_scene()
+	if reload_error != OK:
+		push_error("Could not refresh the menu language: %s" % error_string(reload_error))
 
 
 func _open_options() -> void:

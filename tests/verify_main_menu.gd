@@ -36,8 +36,15 @@ func _run() -> void:
 		"play button is connected to its handler"
 	)
 	TestSupport.check(
-		buttons.size() == 3,
-		"main menu keeps only the compact game-mode buttons"
+		buttons.size() == 4,
+		"main menu keeps three compact game modes and the visible options button"
+	)
+	var options_button := buttons[3] as Button if buttons.size() > 3 else null
+	TestSupport.check(
+		options_button != null
+			and options_button.text == menu.tr("MENU_OPTIONS")
+			and options_button.pressed.is_connected(Callable(menu, "_open_options")),
+		"options button remains visible and opens the options window"
 	)
 	for button_value in buttons:
 		var mode_button := button_value as Button
