@@ -122,10 +122,110 @@ var _case_library_request_id: int = 0
 var _case_detail_request_id: int = 0
 var _case_hint_request_id: int = 0
 var _retry_action: Callable
+var _versus_progress_socket: WebSocketPeer
+var _versus_progress_match_id: String = ""
+var _versus_progress_retry_elapsed := 0.0
+var _versus_progress_connecting := false
+var _versus_progress_attempt := 0
 
 
 func _ready() -> void:
 	_adopt_dev_session()
+
+
+func _process(delta: float) -> void:
+	if _versus_progress_match_id.is_empty():
+		return
+	if _versus_progress_socket == null:
+		if _versus_progress_connecting:
+			return
+		_versus_progress_retry_elapsed += delta
+		if _versus_progress_retry_elapsed >= 3.0:
+			_versus_progress_retry_elapsed = 0.0
+			_open_versus_progress_stream.call_deferred(
+				_versus_progress_match_id, _versus_progress_attempt
+			)
+		return
+
+	_versus_progress_socket.poll()
+	var state := _versus_progress_socket.get_ready_state()
+	if state == WebSocketPeer.STATE_CLOSED:
+		_versus_progress_socket = null
+		_versus_progress_retry_elapsed = 0.0
+		return
+	if state != WebSocketPeer.STATE_OPEN:
+		return
+	while _versus_progress_socket.get_available_packet_count() > 0:
+		var packet := _versus_progress_socket.get_packet().get_string_from_utf8()
+		var parsed: Variant = JSON.parse_string(packet)
+		if not parsed is Dictionary:
+			continue
+		var event := SafeText.text(parsed.get("event"), "")
+		var progress: Variant = parsed.get("progress", null)
+		if not progress is Dictionary:
+			continue
+		if event == "finished":
+			versus_result_received.emit(progress)
+			stop_versus_progress_stream()
+			break
+		elif event == "snapshot" or event == "progress":
+			versus_progress_received.emit(progress)
+
+
+func start_versus_progress_stream(match_id: String) -> void:
+	var normalized_id := match_id.strip_edges()
+	if normalized_id.is_empty() or normalized_id == _versus_progress_match_id:
+		return
+	stop_versus_progress_stream()
+	_versus_progress_match_id = normalized_id
+	_versus_progress_retry_elapsed = 0.0
+	_open_versus_progress_stream.call_deferred(normalized_id, _versus_progress_attempt)
+
+
+func stop_versus_progress_stream() -> void:
+	_versus_progress_attempt += 1
+	_versus_progress_match_id = ""
+	_versus_progress_retry_elapsed = 0.0
+	_versus_progress_connecting = false
+	if _versus_progress_socket != null:
+		_versus_progress_socket.close(1000, "match view closed")
+		_versus_progress_socket = null
+
+
+func _open_versus_progress_stream(match_id: String, attempt: int) -> void:
+	if (
+		match_id != _versus_progress_match_id
+		or attempt != _versus_progress_attempt
+		or _versus_progress_socket != null
+		or _versus_progress_connecting
+	):
+		return
+	_versus_progress_connecting = true
+	await _refresh_if_needed()
+	if attempt != _versus_progress_attempt:
+		return
+	if match_id != _versus_progress_match_id or access_token.is_empty():
+		_versus_progress_connecting = false
+		return
+	var base_url := AppConfig.api_base().trim_suffix("/")
+	if base_url.begins_with("https://"):
+		base_url = "wss://" + base_url.substr(8)
+	elif base_url.begins_with("http://"):
+		base_url = "ws://" + base_url.substr(7)
+	else:
+		_versus_progress_connecting = false
+		return
+	var socket := WebSocketPeer.new()
+	socket.handshake_headers = PackedStringArray([
+		"Authorization: Bearer " + access_token,
+	])
+	_versus_progress_socket = socket
+	var error := socket.connect_to_url(
+		base_url + "/partidas/matches/versus/" + match_id.uri_encode() + "/progress/ws"
+	)
+	if error != OK:
+		_versus_progress_socket = null
+	_versus_progress_connecting = false
 
 
 # --- Session -----------------------------------------------------------------
@@ -157,6 +257,7 @@ func retry_last_request() -> bool:
 
 
 func clear_session() -> void:
+	stop_versus_progress_stream()
 	_session_generation += 1
 	access_token = ""
 	_refresh_token = ""
@@ -1191,7 +1292,10 @@ func _load_versus_progress_async(match_id: String) -> void:
 	if not payload is Dictionary:
 		api_error.emit(502, "INVALID_RESPONSE")
 		return
-	versus_progress_received.emit(payload)
+	if SafeText.text(payload.get("status"), "").to_upper() == "FINISHED":
+		versus_result_received.emit(payload)
+	else:
+		versus_progress_received.emit(payload)
 
 
 func _submit_versus_solution_async(match_id: String, payload: Dictionary) -> void:
