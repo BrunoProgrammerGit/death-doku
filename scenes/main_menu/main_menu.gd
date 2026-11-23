@@ -184,10 +184,20 @@ func _make_menu_button(label_text: String, color: Color) -> Button:
 
 
 func _start_game(mode: String = "classic") -> void:
+	if mode == "versus":
+		if APIService.offline_mode:
+			UIManager.show_toast(tr("OFFLINE_VERSUS_UNAVAILABLE"), "info")
+			return
+		APIService.selected_case = {}
 	APIService.selected_mode = mode
-	var change_error := get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
+	var destination := (
+		"res://scenes/board/GameBoard.tscn"
+		if mode == "versus"
+		else "res://scenes/cases/CaseLibrary.tscn"
+	)
+	var change_error := get_tree().change_scene_to_file(destination)
 	if change_error != OK:
-		push_error("Could not open the case library scene: %s" % error_string(change_error))
+		push_error("Could not open the game scene: %s" % error_string(change_error))
 
 
 func _build_options_window() -> void:

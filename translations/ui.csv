@@ -106,6 +106,7 @@ BOARD_RIVAL_INVESTIGATING,Investigando...,Investigating...
 BOARD_DEDUCTION_SENT,Deducción enviada,Deduction submitted
 BOARD_VERSUS_OPPONENT,Rival,Opponent
 BOARD_VERSUS_CONNECTED,Rival conectado: %s,Opponent connected: %s
+BOARD_VERSUS_NO_CASES,No tienes casos disponibles para jugar en Versus.,You have no cases available to play in Versus.
 BOARD_VERSUS_WAIT_TITLE,SALA DE ESPERA,WAITING ROOM
 BOARD_CANCEL_MATCH,Cancelar,Cancel
 BOARD_CANCELLING_MATCH,Cancelando sala...,Cancelling room...
@@ -172,7 +173,6 @@ CASES_MODE_VERSUS,Versus,Versus
 CASES_OPEN,Abrir caso,Open case
 CASES_LOCKED,Bloqueado,Locked
 CASES_LEVEL_REQUIRED,Nivel requerido,Required level
-CASES_VERSUS_ASSIGNMENT,El servidor asignará un caso que ninguno haya resuelto.,The server will assign a case neither player has solved.
 CASES_TIMED,Contrarreloj,Time trial
 CASES_TITLE,EXPEDIENTES,CASE FILES
 CASES_UNTITLED,Caso sin título,Untitled case

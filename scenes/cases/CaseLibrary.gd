@@ -54,6 +54,14 @@ func _ready() -> void:
 	APIService.profile_stats_loaded.connect(_on_profile_stats_loaded)
 	APIService.auth_login_succeeded.connect(_on_login_succeeded)
 	_update_auth_controls()
+	if APIService.selected_mode == "versus":
+		if APIService.offline_mode:
+			APIService.selected_mode = "classic"
+			UIManager.show_toast(tr("OFFLINE_VERSUS_UNAVAILABLE"), "info")
+		else:
+			APIService.selected_case = {}
+			call_deferred("_set_mode", "versus")
+			return
 	_status.text = tr("CASES_LOADING")
 	_cases_loading = true
 	APIService.load_user_stats()
@@ -169,8 +177,8 @@ func _build_interface() -> void:
 	timed.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	modes.add_child(timed)
 	var versus := _button(tr("CASES_VERSUS"))
-	versus.pressed.connect(_set_mode.bind("versus"))
 	versus.pressed.connect(AudioManager.play_effect.bind("ui_click"))
+	versus.pressed.connect(_set_mode.bind("versus"))
 	modes.add_child(versus)
 
 	_case_scroll = ScrollContainer.new()
@@ -394,7 +402,12 @@ func _open_tutorial_case() -> void:
 func _set_mode(mode: String) -> void:
 	if APIService.offline_mode and mode == "versus":
 		UIManager.show_toast(tr("OFFLINE_VERSUS_UNAVAILABLE"), "info")
-		mode = "classic"
+		return
+	if mode == "versus":
+		APIService.selected_mode = "versus"
+		APIService.selected_case = {}
+		_change_scene("res://scenes/board/GameBoard.tscn")
+		return
 	APIService.selected_mode = mode
 	var labels := {
 		"classic": tr("CASES_MODE_CLASSIC"),
@@ -402,8 +415,6 @@ func _set_mode(mode: String) -> void:
 		"versus": tr("CASES_MODE_VERSUS")
 	}
 	_status.text = "%s: %s" % [tr("CASES_MODE_SELECTED"), labels[mode]]
-	if mode == "versus":
-		_status.text += "\n" + tr("CASES_VERSUS_ASSIGNMENT")
 
 
 func _open_auth() -> void:

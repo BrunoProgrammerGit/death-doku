@@ -116,6 +116,9 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_update_responsive_layout)
 	_connect_api_signals()
 	case_data = APIService.selected_case
+	if APIService.selected_mode == "versus" and (case_data.is_empty() or not case_data.has("id")):
+		_start_versus_queue()
+		return
 	if case_data.is_empty() or not case_data.has("id"):
 		_status.text = tr("BOARD_SELECT_CASE")
 		return
@@ -146,7 +149,7 @@ func _exit_tree() -> void:
 
 
 func _process(delta: float) -> void:
-	if _session_ended or case_data.is_empty():
+	if _session_ended:
 		return
 	if _timed_out:
 		_update_timer()
@@ -169,7 +172,11 @@ func _process(delta: float) -> void:
 		return
 	if _result_open:
 		return
-	if APIService.selected_mode != "timed" or _timed_match_started:
+	var versus_game_ready := (
+		APIService.selected_mode != "versus"
+		or (not _versus_waiting and not _versus_case_pending and not case_data.is_empty())
+	)
+	if versus_game_ready and (APIService.selected_mode != "timed" or _timed_match_started):
 		_elapsed_remainder += delta
 		if _elapsed_remainder >= 1.0:
 			var whole_seconds := int(_elapsed_remainder)
@@ -853,6 +860,7 @@ func _disconnect_api_signals() -> void:
 	_disconnect_signal(APIService.versus_progress_received, _on_versus_progress_received)
 	_disconnect_signal(APIService.versus_result_received, _on_versus_result_received)
 	_disconnect_signal(APIService.match_saga_status_received, _on_match_saga_status_received)
+	_disconnect_signal(APIService.profile_loaded, _on_versus_queue_profile_loaded)
 	_disconnect_signal(APIService.api_error, _on_api_error)
 	_disconnect_signal(APIService.feature_unavailable, _on_feature_unavailable)
 	_disconnect_signal(APIService.auth_logged_out, _on_logged_out)
@@ -993,6 +1001,27 @@ func _on_case_loaded(dto: Dictionary) -> void:
 	if is_instance_valid(_folder_transition_status):
 		_folder_transition_status.text = tr("BOARD_READY")
 	_play_case_folder_opening()
+
+
+func _start_versus_queue() -> void:
+	_versus_case_pending = true
+	_versus_status_label.visible = true
+	_opponent_progress.visible = true
+	_status.text = tr("BOARD_WAITING_FOR_MATCH")
+	_show_versus_waiting("BOARD_WAITING_FOR_MATCH")
+	if not APIService.current_user_id.is_empty():
+		APIService.load_open_versus_matches()
+		return
+	if not APIService.profile_loaded.is_connected(_on_versus_queue_profile_loaded):
+		APIService.profile_loaded.connect(
+			_on_versus_queue_profile_loaded, CONNECT_ONE_SHOT
+		)
+	APIService.load_current_user()
+
+
+func _on_versus_queue_profile_loaded(_profile: Dictionary) -> void:
+	if not _session_ended and APIService.selected_mode == "versus":
+		APIService.load_open_versus_matches()
 
 
 func _build_case_grid(dto: Dictionary) -> void:
@@ -2240,6 +2269,11 @@ func _on_timed_match_finished(result: Dictionary) -> void:
 func _on_open_matches_loaded(matches: Array) -> void:
 	if _session_ended:
 		return
+	if _cancel_versus_when_created:
+		_cancel_versus_when_created = false
+		_hide_versus_waiting()
+		_return_to_main_menu()
+		return
 	var own_match_is_waiting := false
 	for match_dto: Variant in matches:
 		if (
@@ -2470,6 +2504,15 @@ func _on_api_error(status_code: int, message: String) -> void:
 		_hide_versus_waiting()
 		_return_to_main_menu()
 		return
+	if (
+		APIService.selected_mode == "versus"
+		and case_data.is_empty()
+		and status_code in [401, 403]
+	):
+		_versus_case_pending = false
+		_hide_versus_waiting()
+		_status.text = tr("ERROR_SESSION_EXPIRED")
+		return
 	if _versus_cancel_in_flight:
 		_versus_cancel_in_flight = false
 		if status_code == 409:
@@ -2500,6 +2543,10 @@ func _on_api_error(status_code: int, message: String) -> void:
 			return
 		_versus_case_pending = false
 		_versus_pending_case_id = ""
+		_versus_waiting = false
+		_hide_versus_waiting()
+		_status.text = tr("BOARD_VERSUS_NO_CASES")
+		return
 	if not _saga_match_id.is_empty():
 		_saga_request_in_flight = false
 		if status_code == 401:
