@@ -276,12 +276,3 @@ SERVICE_RETRY,Reintentar,Retry
 SERVICE_RETRYING,Reintentando...,Retrying...
 SERVICE_TUTORIAL,Jugar Tutorial,Play Tutorial
 BOARD_VALIDATING,Validando...,Validating...
-BOARD_SAGA_PANEL_BUTTON,Estado Saga,Saga Status
-BOARD_SAGA_PANEL_TITLE,REGISTRO DE OPERACIONES,OPERATION LOG
-BOARD_SAGA_STEP_VALIDATE,1. Validar deducción,1. Validate deduction
-BOARD_SAGA_STEP_HISTORY,2. Registrar historial,2. Record match history
-BOARD_SAGA_STEP_REWARDS,3. Actualizar ranking/logros,3. Update ranking/achievements
-BOARD_SAGA_STATUS_PENDING,Pendiente,Pending
-BOARD_SAGA_STATUS_COMPLETED,Completado,Completed
-BOARD_SAGA_STATUS_FAILED,Fallido,Failed
-BOARD_SAGA_STATUS_COMPENSATED,Compensado,Compensated

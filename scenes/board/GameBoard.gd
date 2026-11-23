@@ -96,11 +96,6 @@ var _erase_toggle: Button
 var _auto_x_toggle: Button
 var _action_row: HBoxContainer
 var _validate_button: Button
-var _saga_button: Button
-var _saga_panel: PanelContainer
-var _saga_step_labels: Array[Label] = []
-var _saga_step_states: Array[String] = ["PENDING", "PENDING", "PENDING"]
-var _saga_layer: CanvasLayer
 var _tutorial_overlay: CanvasLayer
 var _tutorial_result_dialog: Window
 var _tutorial_pending: bool = false
@@ -280,9 +275,6 @@ func _build_interface() -> void:
 	var tutorial_button := _button(tr("UI_TUTORIAL"))
 	tutorial_button.pressed.connect(_show_tutorial)
 	header.add_child(tutorial_button)
-	_saga_button = _button(tr("BOARD_SAGA_PANEL_BUTTON"))
-	_saga_button.pressed.connect(_toggle_saga_panel)
-	header.add_child(_saga_button)
 	var back_button := _button(tr("UI_BACK"))
 	back_button.pressed.connect(_leave_board)
 	header.add_child(back_button)
@@ -439,86 +431,6 @@ func _build_interface() -> void:
 	_update_responsive_layout()
 	_build_case_folder_transition()
 	_build_versus_waiting_overlay()
-	_build_saga_panel()
-
-
-func _build_saga_panel() -> void:
-	_saga_layer = CanvasLayer.new()
-	_saga_layer.layer = 115
-	add_child(_saga_layer)
-	_saga_panel = PanelContainer.new()
-	_saga_panel.name = "SagaStatusPanel"
-	_saga_panel.custom_minimum_size = Vector2(340, 178)
-	_saga_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_saga_panel.offset_left = -364
-	_saga_panel.offset_top = 58
-	_saga_panel.offset_right = -24
-	_saga_panel.offset_bottom = 236
-	_saga_panel.visible = false
-	_saga_panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(8.0))
-	_saga_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	_saga_layer.add_child(_saga_panel)
-	var content := VBoxContainer.new()
-	content.add_theme_constant_override("separation", 6)
-	_saga_panel.add_child(content)
-	var heading := HBoxContainer.new()
-	content.add_child(heading)
-	var title := Label.new()
-	title.text = tr("BOARD_SAGA_PANEL_TITLE")
-	title.add_theme_font_size_override("font_size", 16)
-	title.add_theme_color_override("font_color", INK)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(title)
-	var close_button := _button(tr("UI_CLOSE"))
-	close_button.custom_minimum_size = Vector2(78, 28)
-	close_button.pressed.connect(func(): _saga_panel.visible = false)
-	heading.add_child(close_button)
-	for step_key in [
-		"BOARD_SAGA_STEP_VALIDATE",
-		"BOARD_SAGA_STEP_HISTORY",
-		"BOARD_SAGA_STEP_REWARDS"
-	]:
-		var step_label := Label.new()
-		step_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		step_label.add_theme_font_size_override("font_size", 13)
-		step_label.add_theme_color_override("font_color", INK)
-		content.add_child(step_label)
-		_saga_step_labels.append(step_label)
-	_render_saga_panel()
-
-
-func _toggle_saga_panel() -> void:
-	if is_instance_valid(_saga_panel):
-		_saga_panel.visible = not _saga_panel.visible
-
-
-func _set_saga_steps(validation: String, history: String, rewards: String) -> void:
-	_saga_step_states = [validation, history, rewards]
-	_render_saga_panel()
-
-
-func _render_saga_panel() -> void:
-	if _saga_step_labels.size() != 3:
-		return
-	var step_keys := [
-		"BOARD_SAGA_STEP_VALIDATE",
-		"BOARD_SAGA_STEP_HISTORY",
-		"BOARD_SAGA_STEP_REWARDS"
-	]
-	for index in 3:
-		var state := _saga_step_states[index]
-		var state_key := "BOARD_SAGA_STATUS_" + state
-		var step_label := _saga_step_labels[index]
-		step_label.text = "%s  ·  %s" % [tr(step_keys[index]), tr(state_key)]
-		match state:
-			"COMPLETED":
-				step_label.add_theme_color_override("font_color", Color("#3D6B4F"))
-			"FAILED":
-				step_label.add_theme_color_override("font_color", Color("#A63228"))
-			"COMPENSATED":
-				step_label.add_theme_color_override("font_color", Color("#7A6855"))
-			_:
-				step_label.add_theme_color_override("font_color", INK)
 
 
 func _set_validation_pending(pending: bool) -> void:
@@ -2207,7 +2119,6 @@ func _on_classic_attempt_finished(result: Dictionary) -> void:
 	var status := SafeText.text(result.get("status"), "")
 	if valid and status.to_upper() == "FINISHED":
 		APIService.clear_retry_action()
-		_set_saga_steps("COMPLETED", "PENDING", "PENDING")
 		var final_result := {
 			"won": true,
 			"timeSeconds": elapsed_seconds,
@@ -2225,7 +2136,6 @@ func _on_classic_attempt_finished(result: Dictionary) -> void:
 	classic_attempt_id = ""
 	if not valid:
 		AudioManager.play_effect("incorrect_answer")
-		_set_saga_steps("FAILED", "PENDING", "PENDING")
 		_status.text = tr("BOARD_NOT_SOLVED")
 		for cell in cells:
 				if not cell.character_id.is_empty():
@@ -2304,7 +2214,6 @@ func _on_timed_match_finished(result: Dictionary) -> void:
 	_request_started = false
 	_timed_match_started = false
 	APIService.clear_retry_action()
-	_set_saga_steps("COMPLETED", "PENDING", "PENDING")
 	if SafeText.text(result.get("sagaStatus"), "PENDING") == "PENDING":
 		_begin_saga_wait(timed_match_id, result)
 	else:
@@ -2455,7 +2364,6 @@ func _on_versus_result_received(result: Dictionary) -> void:
 	APIService.stop_versus_progress_stream()
 	_request_started = false
 	APIService.clear_retry_action()
-	_set_saga_steps("COMPLETED", "PENDING", "PENDING")
 	_versus_status_label.text = tr("BOARD_DEDUCTION_SENT")
 	if SafeText.text(result.get("sagaStatus"), "PENDING") == "PENDING":
 		_begin_saga_wait(versus_match_id, result)
@@ -2477,8 +2385,6 @@ func _begin_saga_wait(match_id: String, result: Dictionary) -> void:
 	_saga_request_in_flight = true
 	_result_open = true
 	_status.text = tr("BOARD_SAGA_PENDING")
-	_set_saga_steps("COMPLETED", "PENDING", "PENDING")
-	_saga_panel.visible = true
 	_set_validation_pending(true)
 	APIService.load_match_saga_status(match_id)
 
@@ -2491,7 +2397,6 @@ func _on_match_saga_status_received(saga: Dictionary) -> void:
 		"PENDING":
 			_status.text = tr("BOARD_SAGA_PENDING")
 		"CONFIRMED":
-			_set_saga_steps("COMPLETED", "COMPLETED", "COMPLETED")
 			_merge_versus_saga_result(saga)
 			var results: Variant = saga.get("results", [])
 			if results is Array:
@@ -2514,7 +2419,6 @@ func _on_match_saga_status_received(saga: Dictionary) -> void:
 			_set_validation_pending(false)
 			_show_result(bool(_pending_saga_result.get("won", false)), _pending_saga_result)
 		"CANCELLED":
-			_set_saga_steps("COMPLETED", "COMPENSATED", "COMPENSATED")
 			_merge_versus_saga_result(saga)
 			_pending_saga_result["sagaStatus"] = "CANCELLED"
 			_saga_match_id = ""
