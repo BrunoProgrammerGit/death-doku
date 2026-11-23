@@ -180,7 +180,11 @@ func clean_api_message(raw_message: String) -> String:
 			"Sin conexión al servidor. Puedes continuar explorando los casos de demostración.",
 			"No pudimos completar la solicitud. Inténtalo de nuevo.",
 			"Esta función necesita conexión con el servidor.",
-			"Tu sesión venció o no tienes permiso para realizar esta acción."
+			"Tu sesión venció o no tienes permiso para realizar esta acción.",
+			"Inicia sesión para consultar los expedientes. Tu sesión pudo haber vencido.",
+			"Tu cuenta no tiene permiso para realizar esta acción.",
+			"El servicio tuvo un problema temporal. Inténtalo de nuevo en unos momentos.",
+			"El servicio respondió con datos inesperados. Inténtalo de nuevo."
 		]
 	)
 	if normalized in known_messages:
@@ -201,10 +205,18 @@ func _message_for_api_code(code: String) -> String:
 			return "No encontramos ninguna cuenta registrada con este correo."
 		"INVALID_CREDENTIALS", "BAD_CREDENTIALS":
 			return "El correo o la contraseña son incorrectos. Inténtalo de nuevo."
+		"UNAUTHENTICATED", "SESSION_REQUIRED", "FALTA_UN_BEARER_TOKEN_VÁLIDO":
+			return "Inicia sesión para consultar los expedientes. Tu sesión pudo haber vencido."
 		"BAD_REQUEST":
 			return "Revisa los datos ingresados e inténtalo de nuevo."
 		"API_CASE_INVALID", "CASE_INVALID", "INVALID_CASE", "CASE_FORMAT_INVALID":
 			return "El caso no se pudo cargar correctamente."
+		"FORBIDDEN":
+			return "Tu cuenta no tiene permiso para realizar esta acción."
+		"SERVER_ERROR", "INTERNAL_SERVER_ERROR", "UPSTREAM_UNAVAILABLE", "SERVICE_UNAVAILABLE":
+			return "El servicio tuvo un problema temporal. Inténtalo de nuevo en unos momentos."
+		"INVALID_RESPONSE":
+			return "El servicio respondió con datos inesperados. Inténtalo de nuevo."
 	return ""
 
 
@@ -248,10 +260,27 @@ func _message_for_api_pattern(upper_message: String) -> String:
 		player_message = "No encontramos ninguna cuenta registrada con este correo."
 	elif (
 		upper_message.contains("UNAUTHORIZED")
+		or upper_message.contains("UNAUTHENTICATED")
+		or upper_message.contains("FALTA UN BEARER TOKEN")
+		or upper_message.contains("SESSION_REQUIRED")
 		or upper_message.contains("NO AUTORIZAD")
 		or upper_message.contains("TU SESIÓN VENCIÓ")
 	):
-		player_message = "Tu sesión venció o no tienes permiso para realizar esta acción."
+		player_message = "Inicia sesión para consultar los expedientes. Tu sesión pudo haber vencido."
+	elif upper_message.contains("FORBIDDEN") or upper_message.contains("NO TIENES PERMISO"):
+		player_message = "Tu cuenta no tiene permiso para realizar esta acción."
+	elif (
+		upper_message.contains("SERVER_ERROR")
+		or upper_message.contains("INTERNAL_SERVER_ERROR")
+		or upper_message.contains("UPSTREAM_UNAVAILABLE")
+		or upper_message.contains("SERVICE_UNAVAILABLE")
+		or upper_message.contains("SERVICE UNAVAILABLE")
+		or upper_message.contains("GATEWAY TIMEOUT")
+		or upper_message.contains("HTTP_5")
+	):
+		player_message = "El servicio tuvo un problema temporal. Inténtalo de nuevo en unos momentos."
+	elif upper_message.contains("INVALID_RESPONSE"):
+		player_message = "El servicio respondió con datos inesperados. Inténtalo de nuevo."
 	elif upper_message.contains("LA SOLICITUD NO ES VÁLIDA"):
 		player_message = "Revisa los datos ingresados e inténtalo de nuevo."
 	return player_message

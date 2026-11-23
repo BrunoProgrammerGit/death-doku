@@ -5,9 +5,19 @@ const INK := Color("#1E1815")
 const SafeText := preload("res://core/SafeText.gd")
 const OfflineDemoCase := preload("res://data/OfflineDemoCase.gd")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
-const CASE_CATEGORIES := ["", "HOGAR", "OFICINAS", "TRABAJO", "TURISTICO"]
+const CASE_CATEGORIES := [
+	"", "HOGAR", "OFICINAS", "TRABAJO", "TURISTICO", "EXTERIORES", "MUSEO",
+	"MISTERIO", "HOTEL", "TRANSPORTE", "TURISMO", "MANSION", "OCIO", "CIENCIA",
+	"CULTURA", "CAMPO", "HISTORIA", "ESPIONAJE", "NÁUTICA", "AVENTURA", "CRIMEN",
+	"CINE", "ESPACIO"
+]
 const CASE_CATEGORY_KEYS := [
-	"CASES_ALL_CATEGORIES", "CASES_HOME", "CASES_OFFICES", "CASES_WORK", "CASES_TOURIST"
+	"CASES_ALL_CATEGORIES", "CASES_HOME", "CASES_OFFICES", "CASES_WORK", "CASES_TOURIST",
+	"CASES_CAT_EXTERIORES", "CASES_CAT_MUSEO", "CASES_CAT_MISTERIO", "CASES_CAT_HOTEL",
+	"CASES_CAT_TRANSPORTE", "CASES_CAT_TURISMO", "CASES_CAT_MANSION", "CASES_CAT_OCIO",
+	"CASES_CAT_CIENCIA", "CASES_CAT_CULTURA", "CASES_CAT_CAMPO", "CASES_CAT_HISTORIA",
+	"CASES_CAT_ESPIONAJE", "CASES_CAT_NAUTICA", "CASES_CAT_AVENTURA", "CASES_CAT_CRIMEN",
+	"CASES_CAT_CINE", "CASES_CAT_ESPACIO"
 ]
 const DIFFICULTY_STYLES := {
 	"EASY": {"label": "CASES_EASY", "color": Color("#55B879")},
@@ -15,7 +25,8 @@ const DIFFICULTY_STYLES := {
 	"MEDIUM": {"label": "CASES_MEDIUM", "color": Color("#E6B84A")},
 	"MEDIO": {"label": "CASES_MEDIUM", "color": Color("#E6B84A")},
 	"HARD": {"label": "CASES_HARD", "color": Color("#E74C3C")},
-	"DIFICIL": {"label": "CASES_HARD", "color": Color("#E74C3C")}
+	"DIFICIL": {"label": "CASES_HARD", "color": Color("#E74C3C")},
+	"EXPERT": {"label": "CASES_EXPERT", "color": Color("#9B59B6")}
 }
 
 var _category_filter: OptionButton
@@ -24,6 +35,7 @@ var _case_list: GridContainer
 var _case_scroll: ScrollContainer
 var _status: Label
 var _auth_modal: Window
+var _sign_in_button: Button
 var _cases_loading := false
 var _case_summaries: Array = []
 
@@ -40,6 +52,8 @@ func _ready() -> void:
 	APIService.offline_mode_changed.connect(_on_offline_mode_changed)
 	APIService.feature_unavailable.connect(_on_feature_unavailable)
 	APIService.profile_stats_loaded.connect(_on_profile_stats_loaded)
+	APIService.auth_login_succeeded.connect(_on_login_succeeded)
+	_update_auth_controls()
 	_status.text = tr("CASES_LOADING")
 	_cases_loading = true
 	APIService.load_user_stats()
@@ -59,6 +73,10 @@ func _exit_tree() -> void:
 		APIService.feature_unavailable.disconnect(_on_feature_unavailable)
 	if APIService.profile_stats_loaded.is_connected(_on_profile_stats_loaded):
 		APIService.profile_stats_loaded.disconnect(_on_profile_stats_loaded)
+	if APIService.auth_login_succeeded.is_connected(_on_login_succeeded):
+		APIService.auth_login_succeeded.disconnect(_on_login_succeeded)
+	if APIService.auth_logged_out.is_connected(_on_logged_out):
+		APIService.auth_logged_out.disconnect(_on_logged_out)
 
 
 func _build_interface() -> void:
@@ -89,9 +107,9 @@ func _build_interface() -> void:
 	var tutorial_button := _button(tr("UI_TUTORIAL"))
 	tutorial_button.pressed.connect(_open_tutorial_case)
 	header.add_child(tutorial_button)
-	var sign_in := _button(tr("PROFILE_SIGN_IN"))
-	sign_in.pressed.connect(_open_auth)
-	header.add_child(sign_in)
+	_sign_in_button = _button(tr("PROFILE_SIGN_IN"))
+	_sign_in_button.pressed.connect(_open_auth)
+	header.add_child(_sign_in_button)
 	var profile_button := _button(tr("UI_PROFILE"))
 	profile_button.pressed.connect(_open_profile)
 	header.add_child(profile_button)
@@ -126,6 +144,7 @@ func _build_interface() -> void:
 	_difficulty_filter.add_item(tr("CASES_EASY"), 1)
 	_difficulty_filter.add_item(tr("CASES_MEDIUM"), 2)
 	_difficulty_filter.add_item(tr("CASES_HARD"), 3)
+	_difficulty_filter.add_item(tr("CASES_EXPERT"), 4)
 	_difficulty_filter.item_selected.connect(_load_filtered_cases)
 	filters.add_child(_difficulty_filter)
 
@@ -165,7 +184,7 @@ func _build_interface() -> void:
 func _load_filtered_cases(_selected_index: int = 0) -> void:
 	var category_index := _category_filter.get_selected_id()
 	var difficulty_index := _difficulty_filter.get_selected_id()
-	var difficulty_values := ["", "EASY", "MEDIUM", "HARD"]
+	var difficulty_values := ["", "EASY", "MEDIUM", "HARD", "EXPERT"]
 	_cases_loading = true
 	_status.text = tr("CASES_LOADING")
 	APIService.load_case_library(
@@ -380,7 +399,19 @@ func _set_mode(mode: String) -> void:
 
 
 func _open_auth() -> void:
+	if APIService.has_session():
+		_update_auth_controls()
+		return
 	_auth_modal.call("open_modal")
+
+
+func _on_login_succeeded(_user: Dictionary) -> void:
+	_update_auth_controls()
+
+
+func _update_auth_controls() -> void:
+	if is_instance_valid(_sign_in_button):
+		_sign_in_button.visible = not APIService.has_session()
 
 
 func _on_api_error(status_code: int, message: String) -> void:
@@ -418,6 +449,7 @@ func _on_feature_unavailable(feature: String) -> void:
 
 ## A logout empties the library: no case from the previous player stays listed.
 func _on_logged_out() -> void:
+	_update_auth_controls()
 	_cases_loading = false
 	for child in _case_list.get_children():
 		child.queue_free()
@@ -429,7 +461,25 @@ func _category_label(category: String) -> String:
 		"HOGAR": "CASES_HOME",
 		"OFICINAS": "CASES_OFFICES",
 		"TRABAJO": "CASES_WORK",
-		"TURISTICO": "CASES_TOURIST"
+		"TURISTICO": "CASES_TOURIST",
+		"EXTERIORES": "CASES_CAT_EXTERIORES",
+		"MUSEO": "CASES_CAT_MUSEO",
+		"MISTERIO": "CASES_CAT_MISTERIO",
+		"HOTEL": "CASES_CAT_HOTEL",
+		"TRANSPORTE": "CASES_CAT_TRANSPORTE",
+		"TURISMO": "CASES_CAT_TURISMO",
+		"MANSION": "CASES_CAT_MANSION",
+		"OCIO": "CASES_CAT_OCIO",
+		"CIENCIA": "CASES_CAT_CIENCIA",
+		"CULTURA": "CASES_CAT_CULTURA",
+		"CAMPO": "CASES_CAT_CAMPO",
+		"HISTORIA": "CASES_CAT_HISTORIA",
+		"ESPIONAJE": "CASES_CAT_ESPIONAJE",
+		"NÁUTICA": "CASES_CAT_NAUTICA",
+		"AVENTURA": "CASES_CAT_AVENTURA",
+		"CRIMEN": "CASES_CAT_CRIMEN",
+		"CINE": "CASES_CAT_CINE",
+		"ESPACIO": "CASES_CAT_ESPACIO"
 	}
 	return tr(str(keys.get(category, "CASES_CATEGORY_UNKNOWN")))
 

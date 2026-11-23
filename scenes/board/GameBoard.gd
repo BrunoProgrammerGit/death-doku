@@ -143,6 +143,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_timed_match_started = false
+	APIService.stop_versus_progress_stream()
 	if is_inside_tree():
 		get_viewport().gui_cancel_drag()
 	APIService.clear_retry_action()
@@ -185,7 +186,8 @@ func _process(delta: float) -> void:
 	_update_timer()
 	if APIService.selected_mode == "versus" and not versus_match_id.is_empty():
 		_poll_elapsed += delta
-		if _poll_elapsed >= 3.0:
+		var progress_poll_interval := 3.0 if _versus_waiting else 15.0
+		if _poll_elapsed >= progress_poll_interval:
 			_poll_elapsed = 0.0
 			if _versus_waiting:
 				APIService.load_open_versus_matches()
@@ -2384,6 +2386,7 @@ func _adopt_versus_case(case_id: String) -> void:
 	if case_id.is_empty():
 		_status.text = tr("BOARD_CASE_INVALID")
 		return
+	APIService.start_versus_progress_stream(versus_match_id)
 	if case_id == _rendered_case_id:
 		_versus_case_pending = false
 		_versus_waiting = false
@@ -2449,6 +2452,7 @@ func _on_versus_progress_received(progress: Dictionary) -> void:
 func _on_versus_result_received(result: Dictionary) -> void:
 	if _session_ended:
 		return
+	APIService.stop_versus_progress_stream()
 	_request_started = false
 	APIService.clear_retry_action()
 	_set_saga_steps("COMPLETED", "PENDING", "PENDING")
@@ -2895,6 +2899,24 @@ func _solution_payload() -> Dictionary:
 
 
 func _leave_board() -> void:
+	var active_match := (
+		_timed_match_started
+		or not classic_attempt_id.is_empty()
+		or not versus_match_id.is_empty()
+	)
+	if active_match and not _result_open:
+		var dialog := ConfirmationDialog.new()
+		dialog.title = tr("BOARD_CONFIRM_LEAVE_TITLE")
+		dialog.dialog_text = tr("BOARD_CONFIRM_LEAVE")
+		dialog.confirmed.connect(_confirm_leave_board)
+		dialog.canceled.connect(func(): dialog.queue_free())
+		add_child(dialog)
+		dialog.popup_centered(Vector2(430, 180))
+		return
+	_confirm_leave_board()
+
+
+func _confirm_leave_board() -> void:
 	_timed_match_started = false
 	get_viewport().gui_cancel_drag()
 	_change_scene("res://scenes/cases/CaseLibrary.tscn")
