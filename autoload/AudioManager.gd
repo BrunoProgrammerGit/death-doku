@@ -16,6 +16,10 @@ const AUDIO_FILES := {
 	"character_select": preload("res://assets/audio/seleccionar personaje/seleccionar-personaje.mp3"),
 	"time_expired": preload("res://assets/audio/tiempo agotado/tiempo-agotado.mp3"),
 	"victory": preload("res://assets/audio/victoria/victoria.mp3"),
+	"ui_click": preload("res://assets/audio/ui/ui_click.ogg"),
+	"ui_toggle": preload("res://assets/audio/ui/ui_toggle.ogg"),
+	"board_place": preload("res://assets/audio/ui/board_place.ogg"),
+	"board_remove": preload("res://assets/audio/ui/board_remove.ogg"),
 }
 
 var music_volume_db := 0.0
@@ -126,5 +130,5 @@ func set_ambience_volume_db(value: float) -> void:
 			player_value.volume_db = ambience_volume_db
 
 
-func _load_audio(sound_id: String) -> AudioStreamMP3:
-	return AUDIO_FILES.get(sound_id) as AudioStreamMP3
+func _load_audio(sound_id: String) -> AudioStream:
+	return AUDIO_FILES.get(sound_id) as AudioStream

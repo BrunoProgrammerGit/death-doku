@@ -274,9 +274,11 @@ func _build_interface() -> void:
 	header.add_child(_opponent_progress)
 	var tutorial_button := _button(tr("UI_TUTORIAL"))
 	tutorial_button.pressed.connect(_show_tutorial)
+	tutorial_button.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	header.add_child(tutorial_button)
 	var back_button := _button(tr("UI_BACK"))
 	back_button.pressed.connect(_leave_board)
+	back_button.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	header.add_child(back_button)
 
 	_board_layout = GridContainer.new()
@@ -416,6 +418,7 @@ func _build_interface() -> void:
 	side.add_child(_action_row)
 	var hint_button := _button(tr("BOARD_GET_HINT"))
 	hint_button.pressed.connect(_request_hint)
+	hint_button.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	_action_row.add_child(hint_button)
 	_validate_button = _button(tr("BOARD_VALIDATE"), true)
 	_validate_button.pressed.connect(_validate_solution)
@@ -615,6 +618,7 @@ func _build_versus_waiting_overlay() -> void:
 	content.add_child(actions)
 	_waiting_cancel_button = _button(tr("BOARD_CANCEL_MATCH"))
 	_waiting_cancel_button.pressed.connect(_cancel_versus_waiting)
+	_waiting_cancel_button.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	actions.add_child(_waiting_cancel_button)
 
 
@@ -1716,7 +1720,10 @@ func assign_character(cell: DeathDokuBoardCell, character: Dictionary) -> bool:
 		var draft_name := SafeText.text(character.get("name"), tr("CHARACTER_UNKNOWN"))
 		if cell.empty_marked:
 			cell.set_empty_mark(false)
-		return cell.add_candidate_mark(draft_name)
+		var added_candidate := cell.add_candidate_mark(draft_name)
+		if added_candidate:
+			AudioManager.play_effect("board_place")
+		return added_candidate
 	if not cell.occupable:
 		return false
 	if not _position_state.place(dragged_character_id, cell.cell_x, cell.cell_y):
@@ -1729,6 +1736,7 @@ func assign_character(cell: DeathDokuBoardCell, character: Dictionary) -> bool:
 	if auto_x_mode:
 		_mark_auto_x_for_row_and_column(cell)
 	_animate_cell(cell, GOLD)
+	AudioManager.play_effect("board_place")
 	_send_versus_progress()
 	return true
 
@@ -1749,6 +1757,7 @@ func can_place_character(cell: DeathDokuBoardCell, character_id: String) -> bool
 
 func _on_mark_mode_toggled(enabled: bool) -> void:
 	mark_mode = enabled
+	AudioManager.play_effect("ui_toggle")
 	if enabled:
 		_disable_other_cell_modes("x")
 	_status.text = tr("BOARD_CANDIDATE_HINT") if enabled else tr("BOARD_READY")
@@ -1756,6 +1765,7 @@ func _on_mark_mode_toggled(enabled: bool) -> void:
 
 func _on_draft_mode_toggled(enabled: bool) -> void:
 	draft_mode = enabled
+	AudioManager.play_effect("ui_toggle")
 	if enabled:
 		_disable_other_cell_modes("draft")
 	_status.text = tr("BOARD_DRAFT_STATUS") if enabled else tr("BOARD_READY")
@@ -1763,6 +1773,7 @@ func _on_draft_mode_toggled(enabled: bool) -> void:
 
 func _on_erase_mode_toggled(enabled: bool) -> void:
 	erase_mode = enabled
+	AudioManager.play_effect("ui_toggle")
 	if enabled:
 		_disable_other_cell_modes("erase")
 	_status.text = tr("BOARD_ERASE_STATUS") if enabled else tr("BOARD_READY")
@@ -1785,6 +1796,7 @@ func _disable_other_cell_modes(active_mode: String) -> void:
 
 func _on_auto_x_toggled(enabled: bool) -> void:
 	auto_x_mode = enabled
+	AudioManager.play_effect("ui_toggle")
 	_status.text = tr("BOARD_AUTO_X_STATUS") if enabled else tr("BOARD_READY")
 
 
@@ -1807,6 +1819,7 @@ func _on_cell_pressed(cell: DeathDokuBoardCell) -> void:
 	selected_cell = cell
 	if erase_mode:
 		var removed_character := not cell.character_id.is_empty()
+		var removed_mark := cell.empty_marked or not cell.candidates.is_empty()
 		if removed_character:
 			_position_state.remove_at(cell.cell_x, cell.cell_y)
 			cell.clear_character()
@@ -1814,12 +1827,15 @@ func _on_cell_pressed(cell: DeathDokuBoardCell) -> void:
 		cell.clear_marks()
 		if removed_character:
 			_animate_cell(cell, GOLD)
+		if removed_character or removed_mark:
+			AudioManager.play_effect("board_remove")
 		return
 	if mark_mode:
 		if not cell.toggle_empty_mark():
 			_status.text = tr("BOARD_MARK_X_UNAVAILABLE")
 			return
 		_animate_cell(cell, GOLD)
+		AudioManager.play_effect("board_place")
 		return
 	if not selected_character.is_empty():
 		assign_character(cell, selected_character)
@@ -1827,6 +1843,7 @@ func _on_cell_pressed(cell: DeathDokuBoardCell) -> void:
 	if not cell.character_id.is_empty():
 		_position_state.remove_at(cell.cell_x, cell.cell_y)
 		cell.clear_character()
+		AudioManager.play_effect("board_remove")
 		_send_versus_progress()
 
 

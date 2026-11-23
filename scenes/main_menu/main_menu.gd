@@ -128,6 +128,7 @@ func _build_menu() -> VBoxContainer:
 
 	var options_button := _make_menu_button(tr("MENU_OPTIONS"), SURFACE)
 	options_button.pressed.connect(_open_options)
+	options_button.pressed.connect(AudioManager.play_effect.bind("settings_button"))
 	menu.add_child(options_button)
 	main_buttons.append(options_button)
 
@@ -225,12 +226,14 @@ func _build_options_window() -> void:
 	language_picker.add_item(tr("OPTIONS_ENGLISH"), 1)
 	language_picker.select(0 if TranslationServer.get_locale().begins_with("es") else 1)
 	language_picker.item_selected.connect(_on_language_selected)
+	language_picker.item_selected.connect(func(_index: int): AudioManager.play_effect("ui_toggle"))
 	content.add_child(language_picker)
 	var close_button := _make_menu_button(tr("UI_BACK"), Color("#E6C792"))
 	close_button.custom_minimum_size = Vector2(180, 40)
 	close_button.add_theme_font_size_override("font_size", 14)
 	close_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close_button.pressed.connect(_close_options)
+	close_button.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	content.add_child(close_button)
 
 
