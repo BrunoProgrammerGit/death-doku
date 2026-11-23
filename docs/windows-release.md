@@ -10,11 +10,21 @@ download page. Then run PowerShell from `death-doku`:
 powershell -ExecutionPolicy Bypass -File scripts/export_windows.ps1
 ```
 
+After Azure is deployed, package its public endpoints beside the game by passing
+the generated configuration:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/export_windows.ps1 `
+  -DeploymentConfig export/azure/deathdoku.json
+```
+
 The script exports `export/windows/DeathDoku.exe`, checks that the versioned
 Windows release template is installed, copies only the portable game files to a
 temporary directory, clears the `DEATHDOKU_*` process overrides, assigns a new
-Godot user-data directory, and starts the exported game headlessly. A zero exit
-code is required. Temporary smoke-test files are removed afterward.
+Godot user-data directory, and starts the exported game headlessly. When a
+deployment config is supplied, it validates HTTPS endpoints and copies the
+credential-free `deathdoku.json` next to the executable. A zero exit code is
+required. Temporary smoke-test files are removed afterward.
 
 To select another Godot executable:
 

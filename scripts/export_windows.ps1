@@ -1,5 +1,6 @@
 param(
     [string]$GodotPath = $env:DEATHDOKU_GODOT_EXECUTABLE,
+    [string]$DeploymentConfig,
     [ValidateRange(5, 120)]
     [int]$SmokeTimeoutSeconds = 30
 )
@@ -100,9 +101,26 @@ try {
         throw "Clean-profile smoke test logged an engine or resource error:`n$SmokeOutput"
     }
 
+    if (-not [string]::IsNullOrWhiteSpace($DeploymentConfig)) {
+        $ResolvedConfig = (Resolve-Path -LiteralPath $DeploymentConfig).Path
+        $ConfigDocument = Get-Content -LiteralPath $ResolvedConfig -Raw | ConvertFrom-Json
+        foreach ($RequiredProperty in @('api_base', 'keycloak_base', 'realm', 'client_id')) {
+            if ([string]::IsNullOrWhiteSpace([string]$ConfigDocument.$RequiredProperty)) {
+                throw "Deployment config is missing '$RequiredProperty': $ResolvedConfig"
+            }
+        }
+        if ($ConfigDocument.api_base -notmatch '^https://' -or $ConfigDocument.keycloak_base -notmatch '^https://') {
+            throw 'Deployment API and Keycloak URLs must both use HTTPS.'
+        }
+        Copy-Item -LiteralPath $ResolvedConfig -Destination (Join-Path $OutputDirectory 'deathdoku.json') -Force
+    }
+
     $SizeMiB = [math]::Round((Get-Item -LiteralPath $OutputExe).Length / 1MB, 1)
     Write-Host "PASS Windows export: $OutputExe ($SizeMiB MiB)"
     Write-Host 'PASS clean-profile smoke: portable files only, new Godot user data, no DEATHDOKU_* overrides.'
+    if (-not [string]::IsNullOrWhiteSpace($DeploymentConfig)) {
+        Write-Host 'PASS deployment configuration copied beside the Windows executable.'
+    }
 }
 finally {
     foreach ($Name in $EnvironmentNames) {
