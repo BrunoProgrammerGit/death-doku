@@ -29,6 +29,7 @@ var _case_summaries: Array = []
 
 
 func _ready() -> void:
+	AudioManager.play_music("background")
 	PIXEL_UI_STYLE.apply_theme(self)
 	_build_interface()
 	get_viewport().size_changed.connect(_update_case_grid_columns)
@@ -329,6 +330,7 @@ func _difficulty_badge(raw_difficulty: String) -> Control:
 
 
 func _open_case(summary: Dictionary) -> void:
+	AudioManager.play_effect("case_start")
 	APIService.selected_case = summary
 	_change_scene("res://scenes/board/GameBoard.tscn")
 
@@ -352,6 +354,7 @@ func _open_tutorial_case() -> void:
 	if demo_case.is_empty():
 		_status.text = tr("CASES_ERROR_GENERIC")
 		return
+	AudioManager.play_effect("case_start")
 	demo_case["offlineDemo"] = true
 	demo_case["localTutorial"] = true
 	APIService.selected_mode = "practice"

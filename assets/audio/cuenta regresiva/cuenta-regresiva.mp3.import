@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://dq5m4krpk66w5"
+path="res://.godot/imported/cuenta-regresiva.mp3-f9680d6f912683571c6dcca5de56d9f3.mp3str"
+
+[deps]
+
+source_file="res://assets/audio/cuenta regresiva/cuenta-regresiva.mp3"
+dest_files=["res://.godot/imported/cuenta-regresiva.mp3-f9680d6f912683571c6dcca5de56d9f3.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

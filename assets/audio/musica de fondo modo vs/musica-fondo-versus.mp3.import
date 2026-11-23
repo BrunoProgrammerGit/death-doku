@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://cmuj5ciuotxnj"
+path="res://.godot/imported/musica-fondo-versus.mp3-58e46193de71e3502510c23c41d08450.mp3str"
+
+[deps]
+
+source_file="res://assets/audio/musica de fondo modo vs/musica-fondo-versus.mp3"
+dest_files=["res://.godot/imported/musica-fondo-versus.mp3-58e46193de71e3502510c23c41d08450.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

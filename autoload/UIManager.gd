@@ -113,6 +113,7 @@ func _start_tutorial() -> void:
 	if demo_case.is_empty():
 		push_error("The tutorial case could not be loaded.")
 		return
+	AudioManager.play_effect("case_start")
 	demo_case["offlineDemo"] = true
 	demo_case["localTutorial"] = true
 	demo_case["is_tutorial_mode"] = true

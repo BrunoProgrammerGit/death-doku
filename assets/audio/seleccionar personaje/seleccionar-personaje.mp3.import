@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://bcjkdspwb87r6"
+path="res://.godot/imported/seleccionar-personaje.mp3-a32e656015ec5891ea64d059a3289a54.mp3str"
+
+[deps]
+
+source_file="res://assets/audio/seleccionar personaje/seleccionar-personaje.mp3"
+dest_files=["res://.godot/imported/seleccionar-personaje.mp3-a32e656015ec5891ea64d059a3289a54.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

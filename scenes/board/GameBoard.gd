@@ -34,6 +34,7 @@ var classic_attempt_id: String = ""
 var versus_match_id: String = ""
 var hint_level: int = 1
 var _timed_match_started: bool = false
+var _countdown_audio_played: bool = false
 var _timed_deadline_unix: int = 0
 var _server_clock_offset: float = 0.0
 var _api_x_offset: int = 0
@@ -115,6 +116,7 @@ var _hint_history: Array[Dictionary] = []
 
 
 func _ready() -> void:
+	AudioManager.play_music("versus_music" if APIService.selected_mode == "versus" else "background")
 	_build_interface()
 	get_viewport().size_changed.connect(_update_responsive_layout)
 	_connect_api_signals()
@@ -1713,6 +1715,7 @@ func _build_clues(clue_dtos: Variant) -> void:
 
 
 func _on_character_card_pressed(card: DeathDokuCharacterCard) -> void:
+	AudioManager.play_effect("character_select")
 	if SafeText.text(selected_character.get("id"), "") == SafeText.text(card.character_data.get("id"), ""):
 		selected_character.clear()
 	else:
@@ -2063,9 +2066,11 @@ func _validate_tutorial_solution() -> void:
 				break
 
 	if correct_count != expected_positions.size():
+		AudioManager.play_effect("incorrect_answer")
 		_status.text = tr("BOARD_TUTORIAL_PROGRESS") % [correct_count, expected_positions.size()]
 		return
 
+	AudioManager.play_effect("victory")
 	_tutorial_completed = true
 	case_data["tutorialCompleted"] = true
 	is_tutorial_mode = true
@@ -2217,12 +2222,14 @@ func _on_classic_attempt_finished(result: Dictionary) -> void:
 	_set_validation_pending(false)
 	classic_attempt_id = ""
 	if not valid:
+		AudioManager.play_effect("incorrect_answer")
 		_set_saga_steps("FAILED", "PENDING", "PENDING")
 		_status.text = tr("BOARD_NOT_SOLVED")
 		for cell in cells:
 				if not cell.character_id.is_empty():
 					_animate_cell(cell, ACCENT_RED)
 	else:
+		AudioManager.play_effect("correct_answer")
 		_status.text = tr("BOARD_READY")
 
 
@@ -2236,6 +2243,7 @@ func _request_hint() -> void:
 func _on_hint_received(hint: Dictionary) -> void:
 	if _session_ended:
 		return
+	AudioManager.play_effect("hint")
 	var hint_text := SafeText.text(hint.get("text"), "")
 	var level := SafeText.integer(hint.get("level"), maxi(1, hint_level - 1))
 	if not hint_text.is_empty():
@@ -2260,6 +2268,7 @@ func _on_timed_match_created(match_data: Dictionary) -> void:
 		APIService.api_error.emit(0, "La partida contrarreloj no devolvió matchId.")
 		return
 	_timed_match_started = true
+	_countdown_audio_played = false
 	var started_unix := SafeText.integer(match_data.get("startedAt"), 0)
 	_timed_deadline_unix = SafeText.integer(match_data.get("deadline"), 0)
 	if started_unix > 0 and _timed_deadline_unix > started_unix:
@@ -2270,6 +2279,7 @@ func _on_timed_match_created(match_data: Dictionary) -> void:
 func _finish_timed_match() -> void:
 	if _session_ended or _timed_out:
 		return
+	AudioManager.play_effect("time_expired")
 	_timed_out = true
 	_result_open = true
 	_request_started = false
@@ -2648,6 +2658,7 @@ func _show_result(won: bool, result: Dictionary) -> void:
 	var winner_id := SafeText.text(result.get("winnerId"), "")
 	if not winner_id.is_empty() and not APIService.current_user_id.is_empty():
 		won = winner_id == APIService.current_user_id
+	AudioManager.play_effect("victory" if won else "game_over")
 	LocalPlayerData.record_game(
 		{
 			"matchId": SafeText.text(result.get("matchId"), ""),
@@ -2699,6 +2710,15 @@ func _update_timer() -> void:
 		_remaining_seconds() if APIService.selected_mode == "timed" else elapsed_seconds
 	)
 	_timer_label.text = "%02d:%02d" % [int(displayed_seconds / 60), displayed_seconds % 60]
+	if (
+		APIService.selected_mode == "timed"
+		and _timed_match_started
+		and displayed_seconds > 0
+		and displayed_seconds <= 10
+		and not _countdown_audio_played
+	):
+		AudioManager.play_effect("countdown")
+		_countdown_audio_played = true
 	var background := Color("#FAF6EC")
 	var border := Color("#2B211B")
 	var font_color := INK

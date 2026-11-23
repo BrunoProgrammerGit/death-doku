@@ -14,9 +14,15 @@ var status_label: Label
 var main_buttons: Array[Button] = []
 
 func _ready() -> void:
+	AudioManager.play_music("background")
+	AudioManager.play_menu_ambience()
 	PIXEL_UI_STYLE.apply_theme(self)
 	_build_interface()
 	call_deferred("_animate_main_buttons")
+
+
+func _exit_tree() -> void:
+	AudioManager.stop_menu_ambience()
 
 func _build_interface() -> void:
 	PIXEL_UI_STYLE.add_background(self, 0.0, false, true)
@@ -59,6 +65,7 @@ func _build_interface() -> void:
 	language_button.offset_right = -24
 	language_button.offset_bottom = -20
 	language_button.pressed.connect(_toggle_language)
+	language_button.pressed.connect(AudioManager.play_effect.bind("settings_button"))
 	add_child(language_button)
 
 func _build_menu() -> VBoxContainer:
@@ -101,6 +108,7 @@ func _build_menu() -> VBoxContainer:
 
 	var play := _make_menu_button(tr("MENU_PLAY"), Color("#E6C792"))
 	play.pressed.connect(_start_game)
+	play.pressed.connect(AudioManager.play_effect.bind("menu_button"))
 	menu.add_child(play)
 	main_buttons.append(play)
 
@@ -108,6 +116,7 @@ func _build_menu() -> VBoxContainer:
 		var translation_key := "MENU_TIMED" if mode == "timed" else "MENU_VERSUS"
 		var button := _make_menu_button(tr(translation_key), SURFACE)
 		button.pressed.connect(_start_game.bind(mode))
+		button.pressed.connect(AudioManager.play_effect.bind("menu_button"))
 		menu.add_child(button)
 		main_buttons.append(button)
 

@@ -1,0 +1,19 @@
+[remap]
+
+importer="mp3"
+type="AudioStreamMP3"
+uid="uid://t7pv6lafkgk"
+path="res://.godot/imported/respuesta-correcta.mp3-0b83196476ca28a14dc3cfcdee88cadb.mp3str"
+
+[deps]
+
+source_file="res://assets/audio/respuesta correcta/respuesta-correcta.mp3"
+dest_files=["res://.godot/imported/respuesta-correcta.mp3-0b83196476ca28a14dc3cfcdee88cadb.mp3str"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
