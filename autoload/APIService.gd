@@ -48,6 +48,7 @@ signal feature_unavailable(feature: String)
 signal case_library_loaded(case_summaries: Array)
 signal case_loaded(case_data: Dictionary)
 signal case_hint_received(hint: Dictionary)
+signal admin_case_create_finished(result: Dictionary)
 
 signal classic_match_created(match_data: Dictionary)
 signal classic_attempt_finished(result: Dictionary)
@@ -89,6 +90,7 @@ const PROFILE_AVATAR_MAX_LENGTH := 255
 
 var access_token: String = ""
 var current_user_id: String = ""
+var current_user_roles: PackedStringArray = PackedStringArray()
 var offline_mode: bool = false
 var selected_case: Dictionary = {}
 var selected_mode: String = "classic"
@@ -235,6 +237,33 @@ func has_session() -> bool:
 	return not access_token.is_empty()
 
 
+## Uses roles from the authenticated profile response only to decide whether
+## admin controls should be shown. The API still enforces ADMIN authorization.
+func has_role(role_name: String) -> bool:
+	return has_session() and current_user_roles.has(role_name.strip_edges().to_upper())
+
+
+func create_admin_case(case_payload: Dictionary) -> void:
+	_create_admin_case_async(case_payload.duplicate(true))
+
+
+func _create_admin_case_async(case_payload: Dictionary) -> void:
+	if not has_role("ADMIN"):
+		admin_case_create_finished.emit({"success": false, "message": "Se requiere una cuenta administradora."})
+		return
+	var result := await _api_request(
+		HTTPClient.METHOD_POST, "/casos/admin/cases", {}, case_payload, "message"
+	)
+	var status := int(result.get("status", 0))
+	if status >= 200 and status < 300:
+		admin_case_create_finished.emit({"success": true, "data": result.get("data", {})})
+		return
+	var message := str(result.get("message", "No se pudo publicar el caso."))
+	if bool(result.get("transport_error", false)):
+		message = "No se pudo conectar con el servidor."
+	admin_case_create_finished.emit({"success": false, "message": message, "status": status})
+
+
 func set_retry_action(action: Callable) -> void:
 	_retry_action = action
 
@@ -260,6 +289,7 @@ func clear_session() -> void:
 	stop_versus_progress_stream()
 	_session_generation += 1
 	access_token = ""
+	current_user_roles.clear()
 	_refresh_token = ""
 	_access_expires_at = 0.0
 	_client_id = ""
@@ -394,6 +424,13 @@ func _fetch_current_user(report_errors: bool) -> Dictionary:
 	var user_id := SafeText.text(profile.get("userId"), "")
 	if not user_id.is_empty():
 		current_user_id = user_id
+	current_user_roles.clear()
+	var roles: Variant = profile.get("roles", [])
+	if roles is Array:
+		for role: Variant in roles:
+			var normalized_role := str(role).strip_edges().to_upper()
+			if not normalized_role.is_empty() and not current_user_roles.has(normalized_role):
+				current_user_roles.append(normalized_role)
 	return profile
 
 

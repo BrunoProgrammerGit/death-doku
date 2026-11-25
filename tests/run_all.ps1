@@ -160,6 +160,7 @@ try {
 		@{ Path = 'res://tests/verify_main_menu.gd'; Name = 'verify_main_menu' },
 		@{ Path = 'res://tests/verify_journal_screens.gd'; Name = 'verify_journal_screens' },
 		@{ Path = 'res://tests/verify_case_library.gd'; Name = 'verify_case_library' },
+		@{ Path = 'res://tests/verify_case_admin.gd'; Name = 'verify_case_admin' },
 		@{ Path = 'res://tests/verify_board.gd'; Name = 'verify_board' },
 		@{ Path = 'res://tests/verify_classic.gd'; Name = 'verify_classic' },
 		@{ Path = 'res://tests/verify_timed_versus.gd'; Name = 'verify_timed_versus' }

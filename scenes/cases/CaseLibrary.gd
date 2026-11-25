@@ -36,6 +36,12 @@ var _case_scroll: ScrollContainer
 var _status: Label
 var _auth_modal: Window
 var _sign_in_button: Button
+var _admin_button: Button
+var _admin_window: Window
+var _admin_editor: TextEdit
+var _admin_status: Label
+var _admin_publish_button: Button
+var _admin_file_dialog: FileDialog
 var _cases_loading := false
 var _case_summaries: Array = []
 
@@ -53,6 +59,7 @@ func _ready() -> void:
 	APIService.feature_unavailable.connect(_on_feature_unavailable)
 	APIService.profile_stats_loaded.connect(_on_profile_stats_loaded)
 	APIService.auth_login_succeeded.connect(_on_login_succeeded)
+	APIService.admin_case_create_finished.connect(_on_admin_case_create_finished)
 	_update_auth_controls()
 	if APIService.selected_mode == "versus":
 		if APIService.offline_mode:
@@ -83,6 +90,8 @@ func _exit_tree() -> void:
 		APIService.profile_stats_loaded.disconnect(_on_profile_stats_loaded)
 	if APIService.auth_login_succeeded.is_connected(_on_login_succeeded):
 		APIService.auth_login_succeeded.disconnect(_on_login_succeeded)
+	if APIService.admin_case_create_finished.is_connected(_on_admin_case_create_finished):
+		APIService.admin_case_create_finished.disconnect(_on_admin_case_create_finished)
 	if APIService.auth_logged_out.is_connected(_on_logged_out):
 		APIService.auth_logged_out.disconnect(_on_logged_out)
 
@@ -119,6 +128,10 @@ func _build_interface() -> void:
 	_sign_in_button.pressed.connect(_open_auth)
 	_sign_in_button.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	header.add_child(_sign_in_button)
+	_admin_button = _button("Administrar casos")
+	_admin_button.pressed.connect(_open_case_admin)
+	_admin_button.visible = false
+	header.add_child(_admin_button)
 	var profile_button := _button(tr("UI_PROFILE"))
 	profile_button.pressed.connect(_open_profile)
 	profile_button.pressed.connect(AudioManager.play_effect.bind("ui_click"))
@@ -434,6 +447,131 @@ func _on_login_succeeded(_user: Dictionary) -> void:
 func _update_auth_controls() -> void:
 	if is_instance_valid(_sign_in_button):
 		_sign_in_button.visible = not APIService.has_session()
+	if is_instance_valid(_admin_button):
+		_admin_button.visible = APIService.has_role("ADMIN")
+	if is_instance_valid(_admin_window) and not APIService.has_role("ADMIN"):
+		_admin_window.hide()
+
+
+func _open_case_admin() -> void:
+	if not APIService.has_role("ADMIN"):
+		return
+	if not is_instance_valid(_admin_window):
+		_build_case_admin_window()
+	_admin_status.text = "Selecciona un archivo JSON o pega su contenido para publicarlo."
+	_admin_window.popup_centered(Vector2i(900, 650))
+
+
+func _build_case_admin_window() -> void:
+	_admin_window = Window.new()
+	_admin_window.title = "Administración de casos"
+	_admin_window.size = Vector2i(900, 650)
+	_admin_window.min_size = Vector2i(560, 420)
+	_admin_window.close_requested.connect(_admin_window.hide)
+	_admin_window.theme = PIXEL_UI_STYLE.ui_theme()
+	add_child(_admin_window)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 18)
+	margin.add_theme_constant_override("margin_right", 18)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 16)
+	_admin_window.add_child(margin)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 10)
+	margin.add_child(layout)
+	var heading := _label("Publicar un expediente nuevo")
+	heading.add_theme_font_size_override("font_size", 22)
+	layout.add_child(heading)
+	var instructions := _label(
+		"El JSON debe incluir título, categoría, dificultad, tablero, personajes, pistas y solución. El servidor valida todos los campos."
+	)
+	instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(instructions)
+	var file_row := HBoxContainer.new()
+	layout.add_child(file_row)
+	var load_file_button := _button("Cargar archivo JSON")
+	load_file_button.pressed.connect(_open_admin_file_dialog)
+	file_row.add_child(load_file_button)
+	var editor_label := _label("Contenido del caso")
+	layout.add_child(editor_label)
+	_admin_editor = TextEdit.new()
+	_admin_editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_admin_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_admin_editor.placeholder_text = "Pega aquí el JSON del caso"
+	_admin_editor.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
+	_admin_editor.add_theme_font_size_override("font_size", 14)
+	layout.add_child(_admin_editor)
+	_admin_status = _label("")
+	_admin_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(_admin_status)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	layout.add_child(actions)
+	var cancel_button := _button("Cerrar")
+	cancel_button.pressed.connect(_admin_window.hide)
+	actions.add_child(cancel_button)
+	_admin_publish_button = _button("Publicar caso")
+	_admin_publish_button.pressed.connect(_submit_admin_case)
+	PIXEL_UI_STYLE.style_button(_admin_publish_button, true)
+	actions.add_child(_admin_publish_button)
+
+	_admin_file_dialog = FileDialog.new()
+	_admin_file_dialog.title = "Seleccionar expediente JSON"
+	_admin_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_admin_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_admin_file_dialog.add_filter("*.json", "Archivos JSON")
+	_admin_file_dialog.file_selected.connect(_load_admin_case_file)
+	_admin_window.add_child(_admin_file_dialog)
+
+
+func _open_admin_file_dialog() -> void:
+	if is_instance_valid(_admin_file_dialog):
+		_admin_file_dialog.popup_centered(Vector2i(800, 500))
+
+
+func _load_admin_case_file(path: String) -> void:
+	if not FileAccess.file_exists(path):
+		_admin_status.text = "No se encontró el archivo seleccionado."
+		return
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		_admin_status.text = "No se pudo leer el archivo seleccionado."
+		return
+	_admin_editor.text = file.get_as_text()
+	_admin_status.text = "Archivo cargado. Revisa el contenido antes de publicarlo."
+
+
+func _submit_admin_case() -> void:
+	if not APIService.has_role("ADMIN"):
+		_admin_window.hide()
+		return
+	var parsed: Variant = JSON.parse_string(_admin_editor.text)
+	if not parsed is Dictionary:
+		_admin_status.text = "El contenido debe ser un objeto JSON válido."
+		return
+	_admin_publish_button.disabled = true
+	_admin_status.text = "Publicando y validando el expediente…"
+	APIService.create_admin_case(parsed)
+
+
+func _on_admin_case_create_finished(result: Dictionary) -> void:
+	if not is_instance_valid(_admin_window) or not _admin_window.visible:
+		return
+	_admin_publish_button.disabled = false
+	if not bool(result.get("success", false)):
+		_admin_status.text = str(result.get("message", "No se pudo publicar el caso."))
+		return
+	var created: Variant = result.get("data", {})
+	var created_title := str(created.get("title", "el expediente")) if created is Dictionary else "el expediente"
+	_admin_status.text = "Caso publicado correctamente: %s" % created_title
+	_admin_editor.clear()
+	var category_index := _category_filter.get_selected_id()
+	var difficulty_values := ["", "EASY", "MEDIUM", "HARD", "EXPERT"]
+	APIService.load_case_library(
+		CASE_CATEGORIES[category_index], difficulty_values[_difficulty_filter.get_selected_id()]
+	)
 
 
 func _on_api_error(status_code: int, message: String) -> void:
@@ -472,6 +610,8 @@ func _on_feature_unavailable(feature: String) -> void:
 ## A logout empties the library: no case from the previous player stays listed.
 func _on_logged_out() -> void:
 	_update_auth_controls()
+	if is_instance_valid(_admin_window):
+		_admin_window.hide()
 	_cases_loading = false
 	for child in _case_list.get_children():
 		child.queue_free()

@@ -44,6 +44,18 @@ PROFILE_FIXTURES: dict[str, dict[str, Any]] = {
         "streak": 2,
         "roles": ["USER"],
     },
+    "admin": {
+        "userId": "stub-admin",
+        "username": "admin",
+        "email": "admin@example.test",
+        "name": "Admin",
+        "avatar": DEFAULT_AVATAR,
+        "language": "es",
+        "tutorialCompleted": False,
+        "experience": 0,
+        "streak": 0,
+        "roles": ["USER", "ADMIN"],
+    },
     "no_name": {
         "userId": "stub-user",
         "username": "ana",
@@ -100,6 +112,7 @@ DEFAULT_STATE: dict[str, Any] = {
     "case_list_responses": [],
     "case_detail_response": None,
     "case_hint_response": None,
+    "admin_case_create_response": {"id": "admin-case-1", "title": "Caso nuevo", "category": "MISTERIO", "difficulty": "EASY", "rows": 1, "columns": 1},
     "classic_attempt_response": {"valid": False, "status": "IN_PROGRESS"},
     "timed_create_response": {"matchId": "timed-match-stub", "caseId": "seed-home-1", "status": "IN_PROGRESS", "startedAt": 100, "deadline": 200},
     "timed_finish_response": {"won": True, "timeSeconds": 45, "bonus": 10, "xpDelta": 20},
@@ -320,6 +333,7 @@ class StubHandler(BaseHTTPRequestHandler):
                 for key in (
                     "profile_fixture", "put_status", "logout_status", "case_list_data",
                     "case_list_responses", "case_detail_response", "case_hint_response",
+                    "admin_case_create_response",
                     "classic_attempt_response",
                     "timed_create_response", "timed_finish_response", "versus_create_response",
                     "versus_cancel_response",
@@ -373,6 +387,10 @@ class StubHandler(BaseHTTPRequestHandler):
                 self._send(400, {"error": "invalid_grant"})
             else:
                 self._send(status, {"error": "stub_error"})
+            return
+        if path == "/casos/admin/cases":
+            self._record(self._read_json())
+            self._send(201, _state_snapshot()["admin_case_create_response"])
             return
         if path == "/partidas/matches/classic":
             self._record(self._read_json())
