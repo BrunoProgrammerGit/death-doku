@@ -116,6 +116,14 @@ func _ready() -> void:
 	get_viewport().size_changed.connect(_update_responsive_layout)
 	_connect_api_signals()
 	case_data = APIService.selected_case
+	# A stale tutorial/practice state must not leave an online case without a match.
+	if (
+		APIService.selected_mode != "classic"
+		and APIService.selected_mode != "timed"
+		and APIService.selected_mode != "versus"
+		and not _is_local_tutorial()
+	):
+		APIService.selected_mode = "classic"
 	if APIService.selected_mode == "versus" and (case_data.is_empty() or not case_data.has("id")):
 		_start_versus_queue()
 		return
@@ -2647,11 +2655,11 @@ func _show_result(won: bool, result: Dictionary) -> void:
 		_show_pixel_modal(
 			tr("BOARD_VERSUS_RESULT_TITLE"),
 			_format_versus_result(won, result),
-			[{"text": tr("BOARD_RETURN_MENU"), "action": _return_to_main_menu, "primary": true}]
+			[{"text": tr("BOARD_RETURN_MENU"), "action": _return_to_main_menu, "primary": true}],
+			_return_to_main_menu
 		)
 		return
-	var dialog := AcceptDialog.new()
-	dialog.title = tr("BOARD_CASE_CLEARED") if won else tr("BOARD_NOT_SOLVED")
+	var result_title := tr("BOARD_CASE_CLEARED") if won else tr("BOARD_NOT_SOLVED")
 	var outcome_text := (
 		"%s\n%s: %d\n%s: %d"
 		% [
@@ -2666,10 +2674,7 @@ func _show_result(won: bool, result: Dictionary) -> void:
 		outcome_text += "\n" + tr("BOARD_SAGA_CONFIRMED")
 	elif SafeText.text(result.get("sagaStatus"), "") == "CANCELLED":
 		outcome_text += "\n" + tr("BOARD_SAGA_CANCELLED")
-	dialog.dialog_text = outcome_text
-	add_child(dialog)
-	dialog.confirmed.connect(func(): dialog.queue_free())
-	dialog.popup_centered()
+	_show_pixel_modal(result_title, outcome_text, [], _return_to_main_menu)
 	UIManager.show_toast(
 		tr("BOARD_RESULT_WIN") if won else tr("BOARD_RESULT_LOSS"), "success" if won else "error"
 	)
@@ -2752,7 +2757,12 @@ func _format_clock(seconds: int) -> String:
 	return "%02d:%02d" % [int(seconds / 60), seconds % 60]
 
 
-func _show_pixel_modal(title_text: String, body_text: String, buttons: Array[Dictionary]) -> void:
+func _show_pixel_modal(
+	title_text: String,
+	body_text: String,
+	buttons: Array[Dictionary],
+	close_action: Callable = Callable()
+) -> void:
 	_clear_pixel_modal()
 	var layer := CanvasLayer.new()
 	layer.layer = 120
@@ -2779,12 +2789,20 @@ func _show_pixel_modal(title_text: String, body_text: String, buttons: Array[Dic
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 12)
 	panel.add_child(content)
+	var title_row := HBoxContainer.new()
+	content.add_child(title_row)
 	var title := Label.new()
 	title.text = title_text
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 22)
 	title.add_theme_color_override("font_color", INK)
-	content.add_child(title)
+	title_row.add_child(title)
+	var close_button := _button("×")
+	close_button.custom_minimum_size = Vector2(36, 36)
+	close_button.tooltip_text = tr("UI_CLOSE")
+	close_button.pressed.connect(_on_pixel_modal_action.bind(close_action))
+	title_row.add_child(close_button)
 	var body := Label.new()
 	body.text = body_text
 	body.custom_minimum_size.x = 440

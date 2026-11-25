@@ -366,6 +366,9 @@ func _difficulty_badge(raw_difficulty: String) -> Control:
 
 func _open_case(summary: Dictionary) -> void:
 	AudioManager.play_effect("case_start")
+	# Practice is reserved for the local tutorial; opening a catalog case must start a match.
+	if APIService.selected_mode != "classic" and APIService.selected_mode != "timed" and APIService.selected_mode != "versus":
+		APIService.selected_mode = "classic"
 	APIService.selected_case = summary
 	_change_scene("res://scenes/board/GameBoard.tscn")
 
