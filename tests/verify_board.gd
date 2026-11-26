@@ -961,6 +961,41 @@ func _test_versus_server_assignment() -> void:
 		_board.get("case_data").get("id") == "server-assigned-case",
 		"versus replaces the initially selected case"
 	)
+	TestSupport.check(
+		not (_board.get("_waiting_overlay") as Control).visible,
+		"versus keeps the waiting overlay hidden after the rival connects"
+	)
+	_board.call(
+		"_on_versus_progress_received",
+		{"caseId": "server-assigned-case", "opponentName": "SPY", "rival": 0.35}
+	)
+	TestSupport.check(
+		not (_board.get("_waiting_overlay") as Control).visible
+		and (_board.get("_versus_status_label") as Label).text.contains("SPY"),
+		"versus progress updates the rival status without reopening a modal"
+	)
+	var result_text: String = _board.call(
+		"_format_versus_result",
+		false,
+		{
+			"player1": "camila-id",
+			"player1Name": "Camila",
+			"player2": "spy-id",
+			"player2Name": "SPY",
+			"winnerId": "camila-id",
+			"winnerName": "Camila",
+			"timeSeconds": 203,
+			"solution": []
+		}
+	)
+	TestSupport.check(
+		result_text.contains("SPY: " + _board.tr("BOARD_VERSUS_NOT_FINISHED")),
+		"versus explains that the rival did not solve before the match ended"
+	)
+	TestSupport.check(
+		result_text.contains(_board.tr("BOARD_VERSUS_RIVAL_PROGRESS") % ["SPY", 35]),
+		"versus result includes the rival's final observed progress percentage"
+	)
 	_board.call("_show_versus_waiting", "BOARD_CREATING_MATCH")
 	TestSupport.check(
 		(_board.get("_waiting_message") as Label).text == "Esperando jugador...",

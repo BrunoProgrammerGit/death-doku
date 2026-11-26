@@ -113,6 +113,8 @@ BOARD_CANCELLING_MATCH,Cancelando sala...,Cancelling room...
 BOARD_VERSUS_RESULT_TITLE,RESULTADO VERSUS,VERSUS RESULT
 BOARD_VERSUS_WINNER,Ganador: %s,Winner: %s
 BOARD_VERSUS_SOLUTION,Solución del caso:,Case solution:
+BOARD_VERSUS_NOT_FINISHED,No resolvió antes del final,Did not solve before match ended
+BOARD_VERSUS_RIVAL_PROGRESS,Progreso de %s: %d%%,%s progress: %d%%
 BOARD_SELECT_CASE,Selecciona un caso para comenzar.,Select a case to begin.
 BOARD_SAGA_PENDING,Partida finalizada; guardando estadísticas y logros...,Match finished; saving stats and achievements...
 BOARD_SAGA_CONFIRMED,Perfil actualizado con el resultado.,Profile updated with the result.

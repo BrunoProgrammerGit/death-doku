@@ -666,10 +666,8 @@ func _hide_versus_waiting() -> void:
 
 func _show_versus_connected(display_name: String) -> void:
 	_waiting_state_key = "BOARD_VERSUS_CONNECTED"
-	_waiting_animation_elapsed = 0.0
-	_waiting_cancel_button.disabled = true
-	_waiting_message.text = tr(_waiting_state_key) % display_name
-	_waiting_overlay.visible = true
+	_hide_versus_waiting()
+	_versus_status_label.text = display_name
 
 
 func _cancel_versus_waiting() -> void:
@@ -2455,7 +2453,7 @@ func _on_versus_progress_received(progress: Dictionary) -> void:
 	_versus_status_label.text = "%s %d%%" % [
 		_versus_opponent_name, roundi(_opponent_progress.value * 100.0)
 	]
-	_show_versus_connected(_versus_opponent_name)
+	_hide_versus_waiting()
 
 
 func _on_versus_result_received(result: Dictionary) -> void:
@@ -2790,8 +2788,23 @@ func _format_versus_result(won: bool, result: Dictionary) -> String:
 		if winner_time >= 0
 		else tr("BOARD_TIME_UNAVAILABLE")
 	)
-	lines.append("%s: %s" % [player1_name, winner_time_text if winner_id == player1_id else tr("BOARD_TIME_UNAVAILABLE")])
-	lines.append("%s: %s" % [player2_name, winner_time_text if winner_id != player1_id else tr("BOARD_TIME_UNAVAILABLE")])
+	var unfinished_text := tr("BOARD_VERSUS_NOT_FINISHED")
+	lines.append("%s: %s" % [player1_name, winner_time_text if winner_id == player1_id else unfinished_text])
+	lines.append("%s: %s" % [player2_name, winner_time_text if winner_id != player1_id else unfinished_text])
+	var local_player_id := SafeText.text(result.get("userId"), APIService.current_user_id)
+	var opponent_name := player1_name
+	if local_player_id == player1_id:
+		opponent_name = player2_name
+	elif local_player_id != player2_id:
+		opponent_name = player2_name if (won or winner_id == player1_id) else player1_name
+	var opponent_progress := float(_opponent_progress.value)
+	var response_progress: Variant = result.get("rival", null)
+	if response_progress is int or response_progress is float:
+		opponent_progress = clampf(float(response_progress), 0.0, 1.0)
+	lines.append(
+		tr("BOARD_VERSUS_RIVAL_PROGRESS")
+		% [opponent_name, roundi(opponent_progress * 100.0)]
+	)
 	if result.has("caseId"):
 		lines.append("%s: %s" % [tr("BOARD_CASE_FILE"), SafeText.text(case_data.get("title"), tr("BOARD_TITLE"))])
 	var solution: Variant = result.get("solution", [])
