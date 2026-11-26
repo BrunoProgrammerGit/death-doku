@@ -73,10 +73,12 @@ try {
     }
 
     $SmokeUserData = Join-Path $SmokeRoot 'fresh-user-data'
+    New-Item -ItemType Directory -Path (Join-Path $SmokeUserData 'logs') -Force | Out-Null
+    $SmokeLog = Join-Path $SmokeRoot 'smoke-godot.log'
     $StartInfo = [System.Diagnostics.ProcessStartInfo]::new()
     $StartInfo.FileName = $SmokeExe
     $StartInfo.WorkingDirectory = $SmokeRoot
-    $StartInfo.Arguments = '--headless --quit-after 30 --user-data-dir "{0}"' -f $SmokeUserData
+    $StartInfo.Arguments = '--headless --quit-after 30 --user-data-dir "{0}" --log-file "{1}"' -f $SmokeUserData, $SmokeLog
     $StartInfo.UseShellExecute = $false
     $StartInfo.CreateNoWindow = $true
     $StartInfo.RedirectStandardOutput = $true
@@ -93,7 +95,8 @@ try {
         try { $Process.Kill() } catch {}
         throw "Clean-profile smoke test timed out after $SmokeTimeoutSeconds seconds."
     }
-    $SmokeOutput = $StdoutTask.Result + [Environment]::NewLine + $StderrTask.Result
+    $SmokeLogOutput = if (Test-Path -LiteralPath $SmokeLog) { Get-Content -LiteralPath $SmokeLog -Raw } else { '' }
+    $SmokeOutput = $StdoutTask.Result + [Environment]::NewLine + $StderrTask.Result + [Environment]::NewLine + $SmokeLogOutput
     if ($Process.ExitCode -ne 0) {
         throw "Clean-profile smoke test failed with exit code $($Process.ExitCode):`n$SmokeOutput"
     }

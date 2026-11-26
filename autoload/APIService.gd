@@ -20,6 +20,7 @@ signal api_error(status_code: int, message: String)
 signal offline_mode_changed(enabled: bool)
 signal backend_unavailable(status_code: int)
 signal backend_available()
+signal versus_queue_state_changed(active: bool)
 
 signal auth_login_succeeded(user: Dictionary)
 signal auth_registered(user: Dictionary)
@@ -94,6 +95,15 @@ var current_user_roles: PackedStringArray = PackedStringArray()
 var offline_mode: bool = false
 var selected_case: Dictionary = {}
 var selected_mode: String = "classic"
+var _versus_queue_active: bool = false
+var versus_queue_active: bool:
+	get:
+		return _versus_queue_active
+	set(value):
+		if _versus_queue_active == value:
+			return
+		_versus_queue_active = value
+		versus_queue_state_changed.emit(value)
 var classic_match_id: String = ""
 var account_level: int = 1
 
@@ -287,6 +297,7 @@ func retry_last_request() -> bool:
 
 func clear_session() -> void:
 	stop_versus_progress_stream()
+	versus_queue_active = false
 	_session_generation += 1
 	access_token = ""
 	current_user_roles.clear()

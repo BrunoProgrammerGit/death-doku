@@ -53,6 +53,9 @@ var _request_started: bool = false
 var _timed_out: bool = false
 var _versus_cancel_in_flight: bool = false
 var _cancel_versus_when_created: bool = false
+var _versus_search_in_flight: bool = false
+var _versus_creation_in_flight: bool = false
+var _versus_retry_elapsed: float = 0.0
 var _versus_opponent_name: String = ""
 var _waiting_state_key: String = "BOARD_WAITING_FOR_MATCH"
 var _waiting_animation_elapsed: float = 0.0
@@ -149,6 +152,7 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	_timed_match_started = false
+	APIService.versus_queue_active = false
 	APIService.stop_versus_progress_stream()
 	if is_inside_tree():
 		get_viewport().gui_cancel_drag()
@@ -200,9 +204,18 @@ func _process(delta: float) -> void:
 		if _poll_elapsed >= progress_poll_interval:
 			_poll_elapsed = 0.0
 			if _versus_waiting:
-				APIService.load_open_versus_matches()
+				_request_versus_matches()
 			else:
 				APIService.load_versus_progress(versus_match_id)
+	if (
+		APIService.selected_mode == "versus"
+		and versus_match_id.is_empty()
+		and not _session_ended
+		and _versus_retry_elapsed > 0.0
+	):
+		_versus_retry_elapsed -= delta
+		if _versus_retry_elapsed <= 0.0:
+			_request_versus_matches()
 
 
 func _build_interface() -> void:
@@ -676,6 +689,7 @@ func _cancel_versus_waiting() -> void:
 
 
 func _on_versus_match_cancelled(_match_data: Dictionary) -> void:
+	APIService.versus_queue_active = false
 	_versus_cancel_in_flight = false
 	_cancel_versus_when_created = false
 	_versus_waiting = false
@@ -1012,13 +1026,14 @@ func _on_case_loaded(dto: Dictionary) -> void:
 
 
 func _start_versus_queue() -> void:
+	APIService.versus_queue_active = true
 	_versus_case_pending = true
 	_versus_status_label.visible = true
 	_opponent_progress.visible = true
 	_status.text = tr("BOARD_WAITING_FOR_MATCH")
 	_show_versus_waiting("BOARD_WAITING_FOR_MATCH")
 	if not APIService.current_user_id.is_empty():
-		APIService.load_open_versus_matches()
+		_request_versus_matches()
 		return
 	if not APIService.profile_loaded.is_connected(_on_versus_queue_profile_loaded):
 		APIService.profile_loaded.connect(
@@ -1029,7 +1044,14 @@ func _start_versus_queue() -> void:
 
 func _on_versus_queue_profile_loaded(_profile: Dictionary) -> void:
 	if not _session_ended and APIService.selected_mode == "versus":
-		APIService.load_open_versus_matches()
+		_request_versus_matches()
+
+
+func _request_versus_matches() -> void:
+	if _session_ended or _versus_search_in_flight or APIService.selected_mode != "versus":
+		return
+	_versus_search_in_flight = true
+	APIService.load_open_versus_matches()
 
 
 func _build_case_grid(dto: Dictionary) -> void:
@@ -2275,8 +2297,10 @@ func _on_timed_match_finished(result: Dictionary) -> void:
 
 
 func _on_open_matches_loaded(matches: Array) -> void:
-	if _session_ended:
+	if _session_ended or APIService.selected_mode != "versus":
 		return
+	_versus_search_in_flight = false
+	_versus_retry_elapsed = 0.0
 	if _cancel_versus_when_created:
 		_cancel_versus_when_created = false
 		_hide_versus_waiting()
@@ -2302,6 +2326,15 @@ func _on_open_matches_loaded(matches: Array) -> void:
 			_show_versus_waiting("BOARD_JOINING_MATCH")
 			APIService.load_versus_progress(versus_match_id)
 		return
+	# Recover a room whose create response was lost. Never try to join our own room.
+	for match_dto: Variant in matches:
+		if (
+			match_dto is Dictionary
+			and SafeText.text(match_dto.get("player1"), "") == APIService.current_user_id
+			and SafeText.text(match_dto.get("status"), "").to_upper() == "WAITING"
+		):
+			_on_versus_match_ready(match_dto)
+			return
 	for match_dto: Variant in matches:
 		if not match_dto is Dictionary:
 			continue
@@ -2315,7 +2348,10 @@ func _on_open_matches_loaded(matches: Array) -> void:
 		_status.text = tr("BOARD_JOINING_MATCH")
 		return
 	if versus_match_id.is_empty():
+		if _versus_creation_in_flight:
+			return
 		_versus_case_pending = true
+		_versus_creation_in_flight = true
 		_show_versus_waiting("BOARD_CREATING_MATCH")
 		APIService.create_versus_match()
 		_status.text = tr("BOARD_CREATING_MATCH")
@@ -2324,16 +2360,21 @@ func _on_open_matches_loaded(matches: Array) -> void:
 func _on_versus_match_ready(match_data: Dictionary) -> void:
 	if _session_ended:
 		return
+	_versus_creation_in_flight = false
+	_versus_search_in_flight = false
+	_versus_retry_elapsed = 0.0
 	versus_match_id = SafeText.text(match_data.get("matchId"), versus_match_id)
 	_versus_joining_match_id = ""
 	_versus_waiting = SafeText.text(match_data.get("status"), "").to_upper() == "WAITING"
 	if _versus_waiting:
+		APIService.versus_queue_active = true
 		_versus_case_pending = false
 		_status.text = tr("BOARD_WAITING_FOR_OPPONENT")
 		_show_versus_waiting("BOARD_WAITING_FOR_OPPONENT")
 		if _cancel_versus_when_created:
 			_cancel_versus_waiting()
 	else:
+		APIService.versus_queue_active = false
 		if _cancel_versus_when_created:
 			_cancel_versus_when_created = false
 			_hide_versus_waiting()
@@ -2507,6 +2548,9 @@ func _merge_versus_saga_result(saga: Dictionary) -> void:
 
 
 func _on_api_error(status_code: int, message: String) -> void:
+	if APIService.selected_mode == "versus":
+		_versus_search_in_flight = false
+		_versus_creation_in_flight = false
 	if _cancel_versus_when_created:
 		_cancel_versus_when_created = false
 		_hide_versus_waiting()
@@ -2520,6 +2564,7 @@ func _on_api_error(status_code: int, message: String) -> void:
 		_versus_case_pending = false
 		_hide_versus_waiting()
 		_status.text = tr("ERROR_SESSION_EXPIRED")
+		APIService.versus_queue_active = false
 		return
 	if _versus_cancel_in_flight:
 		_versus_cancel_in_flight = false
@@ -2547,13 +2592,26 @@ func _on_api_error(status_code: int, message: String) -> void:
 			_versus_pending_case_id = ""
 			_status.text = message
 			_show_versus_waiting("BOARD_WAITING_FOR_MATCH")
-			APIService.load_open_versus_matches()
+			_request_versus_matches()
 			return
 		_versus_case_pending = false
 		_versus_pending_case_id = ""
 		_versus_waiting = false
 		_hide_versus_waiting()
 		_status.text = tr("BOARD_VERSUS_NO_CASES")
+		APIService.versus_queue_active = false
+		return
+	if (
+		APIService.selected_mode == "versus"
+		and case_data.is_empty()
+		and (status_code == 0 or status_code >= 500)
+	):
+		_versus_case_pending = false
+		_versus_joining_match_id = ""
+		_status.text = tr("BOARD_MATCHMAKING_RETRY")
+		_show_versus_waiting("BOARD_WAITING_FOR_MATCH")
+		_versus_retry_elapsed = 3.0
+		APIService.versus_queue_active = true
 		return
 	if not _saga_match_id.is_empty():
 		_saga_request_in_flight = false
@@ -2605,6 +2663,7 @@ func _on_feature_unavailable(_feature: String) -> void:
 ## Logout: freeze timers and polling, forget the local match and never send
 ## another request for the previous player. The case stays visible.
 func _on_logged_out() -> void:
+	APIService.versus_queue_active = false
 	_session_ended = true
 	_request_started = false
 	_versus_waiting = false

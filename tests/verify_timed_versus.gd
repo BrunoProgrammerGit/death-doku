@@ -88,6 +88,13 @@ func _run() -> void:
 	await TestSupport.control(self, {"match_http_status": 503})
 	var unavailable_statuses: Array[int] = []
 	var retry_calls: Array[bool] = []
+	_api.versus_queue_active = true
+	_api.backend_unavailable.emit(503)
+	TestSupport.check(
+		root.get_node("UIManager").get("_service_banner") == null,
+		"the global service dialog does not cover the versus waiting panel"
+	)
+	_api.versus_queue_active = false
 	_api.backend_unavailable.connect(
 		func(status: int): unavailable_statuses.append(status)
 	)

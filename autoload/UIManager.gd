@@ -26,9 +26,19 @@ func _ready() -> void:
 	APIService.offline_mode_changed.connect(_on_offline_mode_changed)
 	APIService.backend_unavailable.connect(_on_backend_unavailable)
 	APIService.backend_available.connect(_on_backend_available)
+	APIService.versus_queue_state_changed.connect(_on_versus_queue_state_changed)
+
+
+func _on_versus_queue_state_changed(active: bool) -> void:
+	if active:
+		_on_backend_available()
 
 
 func _on_backend_unavailable(_status_code: int) -> void:
+	# The versus board already presents a waiting panel and retries matchmaking.
+	# Do not cover that state with the global blocking service dialog.
+	if APIService.versus_queue_active:
+		return
 	if not is_instance_valid(_service_banner):
 		_build_service_banner()
 	_service_banner.visible = true

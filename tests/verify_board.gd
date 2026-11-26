@@ -961,6 +961,20 @@ func _test_versus_server_assignment() -> void:
 		_board.get("case_data").get("id") == "server-assigned-case",
 		"versus replaces the initially selected case"
 	)
+	_board.call("_show_versus_waiting", "BOARD_CREATING_MATCH")
+	TestSupport.check(
+		(_board.get("_waiting_message") as Label).text == "Esperando jugador...",
+		"versus shows that it is waiting for another player"
+	)
+	_board.set("versus_match_id", "")
+	_board.set("case_data", {})
+	_board.call("_on_api_error", 503, "UPSTREAM_UNAVAILABLE")
+	TestSupport.check(
+		(_board.get("_waiting_overlay") as Control).visible
+		and _board.get("_versus_retry_elapsed") > 0.0,
+		"temporary matchmaking failures keep the waiting panel open and schedule a retry"
+	)
+	_api.backend_available.emit()
 
 
 func _test_timed_countdown_and_expiry() -> void:
