@@ -1,4 +1,7 @@
 keys,es,en
+OPTIONS_TITLE,Configuraciones,Settings
+OPTIONS_MUSIC,Música,Music
+OPTIONS_SFX,Efectos de sonido,Sound effects
 BOARD_CONFIRM_LEAVE_TITLE,Abandonar partida,Leave match
 BOARD_CONFIRM_LEAVE,"¿Quieres salir ahora? El progreso de esta partida activa no se conservará.","Do you want to leave now? Progress in this active match will not be saved."
 AUTH_AVATAR_OPTIONAL,Elige un retrato (opcional),Choose a portrait (optional)

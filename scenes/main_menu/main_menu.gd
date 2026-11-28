@@ -58,7 +58,6 @@ func _build_interface() -> void:
 	content.add_child(footer)
 
 	PIXEL_UI_STYLE.add_shadow_overlay(self)
-	_build_options_window()
 	_build_language_button()
 	var language_button := _make_menu_button(_language_button_text(), Color("#E6C792"))
 	language_button.name = "LanguageButton"
@@ -285,7 +284,7 @@ func _toggle_language() -> void:
 
 
 func _open_options() -> void:
-	_options_window.popup_centered()
+	UIManager.open_audio_settings()
 
 
 func _close_options() -> void:

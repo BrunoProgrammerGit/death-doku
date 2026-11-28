@@ -32,16 +32,28 @@ var _active_music_id := ""
 
 
 func _ready() -> void:
+	_ensure_audio_bus("Music")
+	_ensure_audio_bus("SFX")
 	_music_player = AudioStreamPlayer.new()
 	_music_player.name = "MusicPlayer"
+	_music_player.bus = "Music"
 	_music_player.volume_db = music_volume_db
 	add_child(_music_player)
 	for sound_id in ["breeze", "lamp"]:
 		var player := AudioStreamPlayer.new()
 		player.name = "%sAmbiencePlayer" % sound_id.capitalize()
+		player.bus = "SFX"
 		player.volume_db = ambience_volume_db
 		add_child(player)
 		_ambience_players[sound_id] = player
+	AudioPreferences.apply_preferences()
+
+
+func _ensure_audio_bus(bus_name: String) -> void:
+	if AudioServer.get_bus_index(bus_name) >= 0:
+		return
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(AudioServer.get_bus_count() - 1, bus_name)
 
 
 func play_effect(sound_id: String) -> void:
@@ -52,6 +64,7 @@ func play_effect(sound_id: String) -> void:
 		return
 	var player := AudioStreamPlayer.new()
 	player.stream = stream
+	player.bus = "SFX"
 	player.volume_db = effects_volume_db
 	player.finished.connect(player.queue_free)
 	add_child(player)
@@ -68,7 +81,6 @@ func play_music(music_id: String = "background") -> void:
 	looping_stream.loop = true
 	_music_player.stop()
 	_music_player.stream = looping_stream
-	_music_player.volume_db = music_volume_db
 	_music_player.play()
 	_active_music_id = music_id
 
@@ -101,6 +113,7 @@ func play_ambience(sound_id: String) -> void:
 	var looping_stream := stream.duplicate() as AudioStreamMP3
 	looping_stream.loop = true
 	player.stream = looping_stream
+	player.bus = "SFX"
 	player.volume_db = ambience_volume_db
 	player.play()
 
@@ -115,12 +128,16 @@ func stop_ambience(sound_id: String = "") -> void:
 
 func set_music_volume_db(value: float) -> void:
 	music_volume_db = value
-	if is_instance_valid(_music_player):
-		_music_player.volume_db = value
+	var bus_index := AudioServer.get_bus_index("Music")
+	if bus_index >= 0:
+		AudioServer.set_bus_volume_db(bus_index, value)
 
 
 func set_effects_volume_db(value: float) -> void:
 	effects_volume_db = value
+	var bus_index := AudioServer.get_bus_index("SFX")
+	if bus_index >= 0:
+		AudioServer.set_bus_volume_db(bus_index, value)
 
 
 func set_ambience_volume_db(value: float) -> void:
