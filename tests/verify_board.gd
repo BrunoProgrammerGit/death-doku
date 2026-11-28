@@ -29,6 +29,7 @@ func _run() -> void:
 	await _test_offline_demo_case_fallback()
 	await _test_tutorial_validation()
 	await _test_board_dimensions()
+	await _test_room_specific_floors()
 	await _test_case_visuals_and_interaction()
 	await _test_object_legend_deduplication()
 	await _test_erase_mode()
@@ -662,6 +663,33 @@ func _test_board_dimensions() -> void:
 			and grid.get_theme_constant("v_separation") == 0,
 			"board cells touch without gaps"
 		)
+
+
+func _test_room_specific_floors() -> void:
+	var dto := _make_case("room-specific-floors", 2, 2)
+	dto["visuals"] = {"floorId": "floor.marble.center"}
+	dto["rooms"] = [
+		{"id": "room-wood", "name": "Galería", "floorId": "floor.wood.center"},
+		{"id": "room-stone", "name": "Taller", "floorId": "floor.stone.center"}
+	]
+	for cell: Dictionary in dto["cells"]:
+		cell["roomId"] = "room-wood" if int(cell["y"]) == 0 else "room-stone"
+		# Simulate the API mapper filling the case-wide fallback on every cell.
+		cell["visual"] = {"floorId": "floor.marble.center"}
+	dto["cells"][0]["visual"] = {"floorId": "floor.carpet.red"}
+	await _show_case(dto)
+	var wood_visual: Dictionary = _cell_at(1, 0).get("_visual")
+	var stone_visual: Dictionary = _cell_at(1, 1).get("_visual")
+	var custom_visual: Dictionary = _cell_at(0, 0).get("_visual")
+	TestSupport.check(
+		wood_visual.get("floorId") == "floor.wood.center"
+		and stone_visual.get("floorId") == "floor.stone.center",
+		"room-specific floors override the case-wide floor returned by the API"
+	)
+	TestSupport.check(
+		custom_visual.get("floorId") == "floor.carpet.red",
+		"an explicit per-cell floor remains higher priority than its room floor"
+	)
 
 
 func _test_case_visuals_and_interaction() -> void:

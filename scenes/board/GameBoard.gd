@@ -1154,8 +1154,14 @@ func _build_case_grid(dto: Dictionary) -> void:
 				var legacy_name := SafeText.text(cell_dto.get("name"), "")
 				if not legacy_name.is_empty():
 					room_id = "legacy:" + legacy_name
-			if not visual.has("floorId"):
-				visual["floorId"] = SafeText.text(room_floor_ids.get(room_id), _default_floor_id)
+			var cell_floor_id := SafeText.text(visual.get("floorId"), "")
+			var room_floor_id := SafeText.text(room_floor_ids.get(room_id), "")
+			if not room_floor_id.is_empty() and (
+				cell_floor_id.is_empty() or cell_floor_id == _default_floor_id
+			):
+				visual["floorId"] = room_floor_id
+			elif cell_floor_id.is_empty():
+				visual["floorId"] = _default_floor_id
 			var object_info: Dictionary = objects_by_coordinate.get(key, {})
 			var object_texture: Texture2D = null
 			var multi_cell_object := bool(object_info.get("multiCell", false))
