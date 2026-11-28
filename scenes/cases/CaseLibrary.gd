@@ -42,6 +42,11 @@ var _admin_editor: TextEdit
 var _admin_status: Label
 var _admin_publish_button: Button
 var _admin_file_dialog: FileDialog
+var _admin_manage_window: Window
+var _admin_manage_list: VBoxContainer
+var _admin_manage_status: Label
+var _admin_delete_confirmation: ConfirmationDialog
+var _pending_versus_login := false
 var _cases_loading := false
 var _case_summaries: Array = []
 
@@ -59,7 +64,11 @@ func _ready() -> void:
 	APIService.feature_unavailable.connect(_on_feature_unavailable)
 	APIService.profile_stats_loaded.connect(_on_profile_stats_loaded)
 	APIService.auth_login_succeeded.connect(_on_login_succeeded)
+	APIService.auth_registered.connect(_on_login_profile_completed)
 	APIService.admin_case_create_finished.connect(_on_admin_case_create_finished)
+	APIService.admin_cases_loaded.connect(_on_admin_cases_loaded)
+	APIService.admin_cases_load_failed.connect(_on_admin_cases_load_failed)
+	APIService.admin_case_delete_finished.connect(_on_admin_case_delete_finished)
 	_update_auth_controls()
 	if APIService.selected_mode == "versus":
 		if APIService.offline_mode:
@@ -67,7 +76,12 @@ func _ready() -> void:
 			UIManager.show_toast(tr("OFFLINE_VERSUS_UNAVAILABLE"), "info")
 		else:
 			APIService.selected_case = {}
-			call_deferred("_set_mode", "versus")
+			if APIService.has_session():
+				call_deferred("_set_mode", "versus")
+				return
+			_pending_versus_login = true
+			_status.text = tr("CASES_VERSUS_LOGIN_REQUIRED")
+			call_deferred("_prompt_versus_login")
 			return
 	_status.text = tr("CASES_LOADING")
 	_cases_loading = true
@@ -90,8 +104,16 @@ func _exit_tree() -> void:
 		APIService.profile_stats_loaded.disconnect(_on_profile_stats_loaded)
 	if APIService.auth_login_succeeded.is_connected(_on_login_succeeded):
 		APIService.auth_login_succeeded.disconnect(_on_login_succeeded)
+	if APIService.auth_registered.is_connected(_on_login_profile_completed):
+		APIService.auth_registered.disconnect(_on_login_profile_completed)
 	if APIService.admin_case_create_finished.is_connected(_on_admin_case_create_finished):
 		APIService.admin_case_create_finished.disconnect(_on_admin_case_create_finished)
+	if APIService.admin_cases_loaded.is_connected(_on_admin_cases_loaded):
+		APIService.admin_cases_loaded.disconnect(_on_admin_cases_loaded)
+	if APIService.admin_cases_load_failed.is_connected(_on_admin_cases_load_failed):
+		APIService.admin_cases_load_failed.disconnect(_on_admin_cases_load_failed)
+	if APIService.admin_case_delete_finished.is_connected(_on_admin_case_delete_finished):
+		APIService.admin_case_delete_finished.disconnect(_on_admin_case_delete_finished)
 	if APIService.auth_logged_out.is_connected(_on_logged_out):
 		APIService.auth_logged_out.disconnect(_on_logged_out)
 
@@ -128,7 +150,7 @@ func _build_interface() -> void:
 	_sign_in_button.pressed.connect(_open_auth)
 	_sign_in_button.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	header.add_child(_sign_in_button)
-	_admin_button = _button("Administrar casos")
+	_admin_button = _button(tr("ADMIN_CASES_BUTTON"))
 	_admin_button.pressed.connect(_open_case_admin)
 	_admin_button.visible = false
 	header.add_child(_admin_button)
@@ -422,6 +444,11 @@ func _set_mode(mode: String) -> void:
 	if mode == "versus":
 		APIService.selected_mode = "versus"
 		APIService.selected_case = {}
+		if not APIService.has_session():
+			_pending_versus_login = true
+			_status.text = tr("CASES_VERSUS_LOGIN_REQUIRED")
+			_open_auth()
+			return
 		_change_scene("res://scenes/board/GameBoard.tscn")
 		return
 	APIService.selected_mode = mode
@@ -440,8 +467,35 @@ func _open_auth() -> void:
 	_auth_modal.call("open_modal")
 
 
-func _on_login_succeeded(_user: Dictionary) -> void:
+func _prompt_versus_login() -> void:
+	if APIService.has_session():
+		_set_mode("versus")
+		return
+	_status.text = tr("CASES_VERSUS_LOGIN_REQUIRED")
+	_open_auth()
+
+
+func _on_login_succeeded(user: Dictionary) -> void:
 	_update_auth_controls()
+	if (
+		_pending_versus_login
+		and APIService.selected_mode == "versus"
+		and not SafeText.text(user.get("name"), "").strip_edges().is_empty()
+		and not SafeText.text(user.get("avatar"), "").strip_edges().is_empty()
+	):
+		_resume_pending_versus()
+
+
+func _on_login_profile_completed(_user: Dictionary) -> void:
+	_update_auth_controls()
+	_resume_pending_versus()
+
+
+func _resume_pending_versus() -> void:
+	if not _pending_versus_login or not APIService.has_session():
+		return
+	_pending_versus_login = false
+	_set_mode("versus")
 
 
 func _update_auth_controls() -> void:
@@ -453,18 +507,124 @@ func _update_auth_controls() -> void:
 		_admin_window.hide()
 
 
+func _open_admin_manage_window() -> void:
+	if not APIService.has_role("ADMIN"):
+		return
+	if not is_instance_valid(_admin_manage_window):
+		_admin_manage_window = Window.new()
+		_admin_manage_window.title = tr("ADMIN_MANAGE_TITLE")
+		_admin_manage_window.size = Vector2i(680, 560)
+		_admin_manage_window.min_size = Vector2i(480, 360)
+		_admin_manage_window.close_requested.connect(_admin_manage_window.hide)
+		_admin_manage_window.theme = PIXEL_UI_STYLE.ui_theme()
+		add_child(_admin_manage_window)
+		var margin := MarginContainer.new()
+		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		margin.add_theme_constant_override("margin_left", 16)
+		margin.add_theme_constant_override("margin_right", 16)
+		margin.add_theme_constant_override("margin_top", 14)
+		margin.add_theme_constant_override("margin_bottom", 14)
+		_admin_manage_window.add_child(margin)
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 8)
+		margin.add_child(column)
+		var heading := _label(tr("ADMIN_MANAGE_TITLE"))
+		heading.add_theme_font_size_override("font_size", 22)
+		column.add_child(heading)
+		_admin_manage_status = _label(tr("ADMIN_LOADING_CASES"))
+		column.add_child(_admin_manage_status)
+		var scroll := ScrollContainer.new()
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		column.add_child(scroll)
+		_admin_manage_list = VBoxContainer.new()
+		_admin_manage_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(_admin_manage_list)
+		var footer := HBoxContainer.new()
+		footer.alignment = BoxContainer.ALIGNMENT_END
+		column.add_child(footer)
+		var reload := _button(tr("ADMIN_RELOAD_CASES"))
+		reload.pressed.connect(APIService.load_admin_cases)
+		footer.add_child(reload)
+		var close := _button(tr("UI_CLOSE"))
+		close.pressed.connect(_admin_manage_window.hide)
+		footer.add_child(close)
+		_admin_delete_confirmation = ConfirmationDialog.new()
+		_admin_delete_confirmation.title = tr("ADMIN_DELETE_TITLE")
+		_admin_delete_confirmation.confirmed.connect(_confirm_admin_case_delete)
+		_admin_manage_window.add_child(_admin_delete_confirmation)
+	_admin_manage_window.popup_centered(Vector2i(680, 560))
+	_admin_manage_status.text = tr("ADMIN_LOADING_CASES")
+	APIService.load_admin_cases()
+
+
+func _on_admin_cases_loaded(cases: Array) -> void:
+	if not is_instance_valid(_admin_manage_list):
+		return
+	for child in _admin_manage_list.get_children():
+		child.queue_free()
+	if cases.is_empty():
+		_admin_manage_status.text = tr("ADMIN_NO_CASES")
+		return
+	_admin_manage_status.text = tr("ADMIN_DELETE_HELP")
+	for item: Variant in cases:
+		if not item is Dictionary:
+			continue
+		var case_id := SafeText.text(item.get("id"), "")
+		if case_id.is_empty():
+			continue
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		_admin_manage_list.add_child(row)
+		var title := _label("%s · %s" % [SafeText.text(item.get("title"), case_id), SafeText.text(item.get("category"), "")])
+		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		row.add_child(title)
+		var delete_button := _button(tr("ADMIN_DELETE_CASE"))
+		delete_button.pressed.connect(_request_admin_case_delete.bind(case_id, SafeText.text(item.get("title"), case_id)))
+		row.add_child(delete_button)
+
+
+func _request_admin_case_delete(case_id: String, case_title: String) -> void:
+	_admin_delete_confirmation.set_meta("case_id", case_id)
+	_admin_delete_confirmation.dialog_text = tr("ADMIN_DELETE_CONFIRM") % case_title
+	_admin_delete_confirmation.popup_centered()
+
+
+func _confirm_admin_case_delete() -> void:
+	APIService.delete_admin_case(str(_admin_delete_confirmation.get_meta("case_id", "")))
+	if is_instance_valid(_admin_manage_status):
+		_admin_manage_status.text = tr("ADMIN_DELETING_CASE")
+
+
+func _on_admin_cases_load_failed(message: String) -> void:
+	if is_instance_valid(_admin_manage_status):
+		_admin_manage_status.text = message
+
+
+func _on_admin_case_delete_finished(result: Dictionary) -> void:
+	if not bool(result.get("success", false)):
+		if is_instance_valid(_admin_manage_status):
+			_admin_manage_status.text = str(result.get("message", tr("ADMIN_DELETE_FAILED")))
+		return
+	if not is_instance_valid(_admin_manage_status):
+		return
+	_admin_manage_status.text = tr("ADMIN_DELETE_SUCCESS")
+	APIService.load_admin_cases()
+	_load_filtered_cases()
+
+
 func _open_case_admin() -> void:
 	if not APIService.has_role("ADMIN"):
 		return
 	if not is_instance_valid(_admin_window):
 		_build_case_admin_window()
-	_admin_status.text = "Selecciona un archivo JSON o pega su contenido para publicarlo."
+	_admin_status.text = tr("ADMIN_SELECT_JSON")
 	_admin_window.popup_centered(Vector2i(900, 650))
 
 
 func _build_case_admin_window() -> void:
 	_admin_window = Window.new()
-	_admin_window.title = "Administración de casos"
+	_admin_window.title = tr("ADMIN_WINDOW_TITLE")
 	_admin_window.size = Vector2i(900, 650)
 	_admin_window.min_size = Vector2i(560, 420)
 	_admin_window.close_requested.connect(_admin_window.hide)
@@ -489,25 +649,26 @@ func _build_case_admin_window() -> void:
 	var layout := VBoxContainer.new()
 	layout.add_theme_constant_override("separation", 10)
 	margin.add_child(layout)
-	var heading := _label("Publicar un expediente nuevo")
+	var heading := _label(tr("ADMIN_PUBLISH_HEADING"))
 	heading.add_theme_font_size_override("font_size", 22)
 	layout.add_child(heading)
-	var instructions := _label(
-		"Incluye título, una categoría admitida (por ejemplo MUSEO), dificultad, tablero, personajes, pistas y una solución única. Si el servidor rechaza el JSON, aquí verás el detalle para corregirlo."
-	)
+	var instructions := _label(tr("ADMIN_PUBLISH_HELP"))
 	instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(instructions)
 	var file_row := HBoxContainer.new()
 	layout.add_child(file_row)
-	var load_file_button := _button("Cargar archivo JSON")
+	var load_file_button := _button(tr("ADMIN_LOAD_JSON"))
 	load_file_button.pressed.connect(_open_admin_file_dialog)
 	file_row.add_child(load_file_button)
-	var editor_label := _label("Contenido del caso")
+	var manage_button := _button(tr("ADMIN_MANAGE_CASES"))
+	manage_button.pressed.connect(_open_admin_manage_window)
+	file_row.add_child(manage_button)
+	var editor_label := _label(tr("ADMIN_CASE_CONTENT"))
 	layout.add_child(editor_label)
 	_admin_editor = TextEdit.new()
 	_admin_editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_admin_editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_admin_editor.placeholder_text = "Pega aquí el JSON del caso"
+	_admin_editor.placeholder_text = tr("ADMIN_JSON_PLACEHOLDER")
 	_admin_editor.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
 	_admin_editor.add_theme_font_size_override("font_size", 14)
 	layout.add_child(_admin_editor)
@@ -517,19 +678,19 @@ func _build_case_admin_window() -> void:
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_END
 	layout.add_child(actions)
-	var cancel_button := _button("Cerrar")
+	var cancel_button := _button(tr("UI_CLOSE"))
 	cancel_button.pressed.connect(_admin_window.hide)
 	actions.add_child(cancel_button)
-	_admin_publish_button = _button("Publicar caso")
+	_admin_publish_button = _button(tr("ADMIN_PUBLISH_CASE"))
 	_admin_publish_button.pressed.connect(_submit_admin_case)
 	PIXEL_UI_STYLE.style_button(_admin_publish_button, true)
 	actions.add_child(_admin_publish_button)
 
 	_admin_file_dialog = FileDialog.new()
-	_admin_file_dialog.title = "Seleccionar expediente JSON"
+	_admin_file_dialog.title = tr("ADMIN_FILE_DIALOG_TITLE")
 	_admin_file_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	_admin_file_dialog.access = FileDialog.ACCESS_FILESYSTEM
-	_admin_file_dialog.add_filter("*.json", "Archivos JSON")
+	_admin_file_dialog.add_filter("*.json", tr("ADMIN_JSON_FILES"))
 	_admin_file_dialog.file_selected.connect(_load_admin_case_file)
 	_admin_window.add_child(_admin_file_dialog)
 
@@ -541,14 +702,14 @@ func _open_admin_file_dialog() -> void:
 
 func _load_admin_case_file(path: String) -> void:
 	if not FileAccess.file_exists(path):
-		_admin_status.text = "No se encontró el archivo seleccionado."
+		_admin_status.text = tr("ADMIN_FILE_NOT_FOUND")
 		return
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		_admin_status.text = "No se pudo leer el archivo seleccionado."
+		_admin_status.text = tr("ADMIN_FILE_READ_FAILED")
 		return
 	_admin_editor.text = file.get_as_text()
-	_admin_status.text = "Archivo cargado. Revisa el contenido antes de publicarlo."
+	_admin_status.text = tr("ADMIN_FILE_LOADED")
 
 
 func _submit_admin_case() -> void:
@@ -557,10 +718,10 @@ func _submit_admin_case() -> void:
 		return
 	var parsed: Variant = JSON.parse_string(_admin_editor.text)
 	if not parsed is Dictionary:
-		_admin_status.text = "El contenido debe ser un objeto JSON válido."
+		_admin_status.text = tr("ADMIN_INVALID_JSON")
 		return
 	_admin_publish_button.disabled = true
-	_admin_status.text = "Publicando y validando el expediente…"
+	_admin_status.text = tr("ADMIN_PUBLISHING")
 	APIService.create_admin_case(parsed)
 
 
@@ -576,7 +737,7 @@ func _on_admin_case_create_finished(result: Dictionary) -> void:
 	_admin_status.add_theme_color_override("font_color", Color("#3D6B4F"))
 	var created: Variant = result.get("data", {})
 	var created_title := str(created.get("title", "el expediente")) if created is Dictionary else "el expediente"
-	_admin_status.text = "Caso publicado correctamente: %s" % created_title
+	_admin_status.text = tr("ADMIN_PUBLISHED") % created_title
 	_admin_editor.clear()
 	var category_index := _category_filter.get_selected_id()
 	var difficulty_values := ["", "EASY", "MEDIUM", "HARD", "EXPERT"]

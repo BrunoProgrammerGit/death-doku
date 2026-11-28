@@ -126,6 +126,11 @@ var _hint_history: Array[Dictionary] = []
 
 
 func _ready() -> void:
+	if APIService.selected_mode == "versus" and not APIService.has_session():
+		APIService.versus_queue_active = false
+		APIService.selected_case = {}
+		get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
+		return
 	AudioManager.play_music("versus_music" if APIService.selected_mode == "versus" else "background")
 	_build_interface()
 	get_viewport().size_changed.connect(_update_responsive_layout)

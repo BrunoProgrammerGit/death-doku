@@ -17,6 +17,27 @@ var _content_layout: GridContainer
 var _login_panel: PanelContainer
 var _logout_button: Button
 var _auth_modal: Window
+var _edit_profile_button: Button
+var _edit_profile_window: Window
+var _edit_name: LineEdit
+var _edit_avatar: OptionButton
+var _profile_data: Dictionary = {}
+var _ranking_entries: Array = []
+var _profile_save_pending := false
+var _edit_status: Label
+var _avatar_options: Array[String] = [
+	"res://assets/characters/default_character.svg",
+	"res://Imagenes/Personajes/Personajes/Hombrees/Hombre1.png",
+	"res://Imagenes/Personajes/Personajes/Hombrees/Hombre2.png",
+	"res://Imagenes/Personajes/Personajes/Hombrees/Hombre3.png",
+	"res://Imagenes/Personajes/Personajes/Hombrees/Hombre4.png",
+	"res://Imagenes/Personajes/Personajes/Hombrees/Hombre5.png",
+	"res://Imagenes/Personajes/Personajes/Mujeres/Mujer1.png",
+	"res://Imagenes/Personajes/Personajes/Mujeres/Mujer2.png",
+	"res://Imagenes/Personajes/Personajes/Mujeres/Mujer3.png",
+	"res://Imagenes/Personajes/Personajes/Mujeres/Mujer4.png",
+	"res://Imagenes/Personajes/Personajes/Mujeres/Mujer5.png"
+]
 
 
 func _ready() -> void:
@@ -94,6 +115,9 @@ func _build_interface() -> void:
 	var back := _button(tr("UI_BACK"))
 	back.pressed.connect(_return_to_case_library)
 	header.add_child(back)
+	_edit_profile_button = _button(tr("PROFILE_EDIT"))
+	_edit_profile_button.pressed.connect(_open_edit_profile)
+	header.add_child(_edit_profile_button)
 	_logout_button = _button(tr("PROFILE_LOGOUT"))
 	_logout_button.pressed.connect(_logout)
 	header.add_child(_logout_button)
@@ -183,6 +207,70 @@ func _update_responsive_layout() -> void:
 	_login_panel.custom_minimum_size.x = 0 if narrow else 320
 
 
+func _open_edit_profile() -> void:
+	if not APIService.has_session():
+		return
+	if not is_instance_valid(_edit_profile_window):
+		_edit_profile_window = Window.new()
+		_edit_profile_window.title = tr("PROFILE_EDIT")
+		_edit_profile_window.size = Vector2i(440, 280)
+		_edit_profile_window.min_size = Vector2i(360, 240)
+		_edit_profile_window.close_requested.connect(_edit_profile_window.hide)
+		_edit_profile_window.theme = PIXEL_UI_STYLE.ui_theme()
+		add_child(_edit_profile_window)
+		var margin := MarginContainer.new()
+		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		margin.add_theme_constant_override("margin_left", 18)
+		margin.add_theme_constant_override("margin_right", 18)
+		margin.add_theme_constant_override("margin_top", 16)
+		margin.add_theme_constant_override("margin_bottom", 16)
+		_edit_profile_window.add_child(margin)
+		var column := VBoxContainer.new()
+		column.add_theme_constant_override("separation", 10)
+		margin.add_child(column)
+		column.add_child(_section_title(tr("PROFILE_EDIT")))
+		column.add_child(_field_label(tr("PROFILE_NAME")))
+		_edit_name = LineEdit.new()
+		_edit_name.max_length = 100
+		column.add_child(_edit_name)
+		column.add_child(_field_label(tr("PROFILE_AVATAR")))
+		_edit_avatar = OptionButton.new()
+		_edit_avatar.add_item(tr("PROFILE_DEFAULT_AVATAR"), 0)
+		for index in range(1, _avatar_options.size()):
+			_edit_avatar.add_item("%s %d" % [tr("PROFILE_PORTRAIT"), index], index)
+		column.add_child(_edit_avatar)
+		_edit_status = _field_label("")
+		_edit_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		column.add_child(_edit_status)
+		var actions := HBoxContainer.new()
+		actions.alignment = BoxContainer.ALIGNMENT_END
+		column.add_child(actions)
+		var cancel := _button(tr("UI_CANCEL"))
+		cancel.pressed.connect(_edit_profile_window.hide)
+		actions.add_child(cancel)
+		var save := _button(tr("PROFILE_SAVE"))
+		PIXEL_UI_STYLE.style_button(save, true)
+		save.pressed.connect(_save_profile_edits)
+		actions.add_child(save)
+	_edit_name.text = SafeText.text(_profile_data.get("name"), "")
+	var avatar := SafeText.text(_profile_data.get("avatar"), _avatar_options[0])
+	var avatar_index := _avatar_options.find(avatar)
+	_edit_avatar.select(avatar_index if avatar_index >= 0 else 0)
+	_edit_profile_window.popup_centered()
+
+
+func _save_profile_edits() -> void:
+	if not APIService.has_session():
+		return
+	var name := _edit_name.text.strip_edges()
+	if name.is_empty():
+		_edit_status.text = tr("PROFILE_NAME_REQUIRED")
+		return
+	_profile_save_pending = true
+	_edit_status.text = tr("PROFILE_SAVING")
+	APIService.update_profile(name, _avatar_options[_edit_avatar.get_selected_id()])
+
+
 func _open_login_modal() -> void:
 	_auth_modal.call("open_modal")
 
@@ -195,6 +283,7 @@ func _update_session_state() -> void:
 	var signed_in := APIService.has_session()
 	_login_panel.visible = not signed_in
 	_logout_button.visible = signed_in
+	_edit_profile_button.visible = signed_in
 	if not signed_in:
 		_profile_name.text = tr("PROFILE_LOGIN_REQUIRED")
 		_status.text = tr("PROFILE_LOGIN_REQUIRED")
@@ -209,6 +298,8 @@ func _logout() -> void:
 ## APIService already dropped the session and the selected case/mode: return to
 ## the signed-out view and empty every per-player block.
 func _on_logged_out() -> void:
+	_profile_data.clear()
+	_ranking_entries.clear()
 	_profile_avatar.texture = DEFAULT_AVATAR
 	_clear_children(_stats_list)
 	_stats_list.add_child(_field_label(tr("PROFILE_NO_STATS")))
@@ -237,6 +328,14 @@ func _load_profile_data(include_profile: bool = true) -> void:
 
 
 func _on_profile_loaded(profile: Dictionary) -> void:
+	_profile_data = profile.duplicate(true)
+	if not _ranking_entries.is_empty():
+		_on_ranking_loaded(_ranking_entries)
+	if _profile_save_pending:
+		_profile_save_pending = false
+		if is_instance_valid(_edit_profile_window):
+			_edit_profile_window.hide()
+		UIManager.show_toast(tr("PROFILE_SAVED"), "success")
 	var display_name := SafeText.text(profile.get("name"), "")
 	if display_name.is_empty():
 		display_name = tr("PROFILE_DEFAULT_NAME")
@@ -301,19 +400,20 @@ func _on_achievements_loaded(achievements: Array) -> void:
 	for achievement: Variant in achievements:
 		if not achievement is Dictionary:
 			continue
-		var title := SafeText.text(achievement.get("title"), "")
-		if title.is_empty():
-			title = SafeText.text(achievement.get("name"), tr("PROFILE_ACHIEVEMENT"))
-		var description := SafeText.text(achievement.get("description"), "")
-		var label_text := "★ %s" % title
+		var code := SafeText.text(achievement.get("code"), "").to_upper()
+		var title := tr("MEDAL_" + code) if not code.is_empty() else SafeText.text(achievement.get("name"), tr("PROFILE_ACHIEVEMENT"))
+		var description := tr("MEDAL_DESC_" + code) if not code.is_empty() else SafeText.text(achievement.get("description"), "")
+		var icon := SafeText.text(achievement.get("icon"), "🏅")
+		var label_text := "%s %s" % [icon, title]
 		if not description.is_empty():
-			label_text = "★ %s\n%s" % [title, description]
+			label_text += "\n%s" % description
 		var label := _field_label(label_text)
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_achievements_list.add_child(label)
 
 
 func _on_ranking_loaded(entries: Array) -> void:
+	_ranking_entries = entries.duplicate(true)
 	_clear_children(_ranking_list)
 	if entries.is_empty():
 		_ranking_list.add_child(_field_label(tr("PROFILE_NO_RANKING")))
@@ -322,11 +422,15 @@ func _on_ranking_loaded(entries: Array) -> void:
 		var entry: Variant = entries[index]
 		if not entry is Dictionary:
 			continue
-		var username := SafeText.text(entry.get("username"), "")
+		var user_id := SafeText.text(entry.get("userId"), "")
+		var username := SafeText.text(entry.get("displayName"), "")
+		if username.is_empty() and not user_id.is_empty() and user_id == APIService.current_user_id:
+			username = SafeText.text(_profile_data.get("name"), tr("PROFILE_DEFAULT_NAME"))
 		if username.is_empty():
-			username = SafeText.text(entry.get("name"), tr("PROFILE_DEFAULT_NAME"))
-		var experience := SafeText.integer(entry.get("experience"), SafeText.integer(entry.get("xp"), 0))
-		var rank_label := _field_label("%d. %s — %d XP" % [index + 1, username, experience])
+			username = (tr("PROFILE_RANK_PLAYER") % user_id.substr(maxi(0, user_id.length() - 4))) if not user_id.is_empty() else tr("PROFILE_DEFAULT_NAME")
+		var score := SafeText.integer(entry.get("score"), SafeText.integer(entry.get("experience"), SafeText.integer(entry.get("xp"), 0)))
+		var rank := SafeText.integer(entry.get("rank"), index + 1)
+		var rank_label := _field_label("%d. %s — %d XP" % [rank, username, score])
 		rank_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		_ranking_list.add_child(rank_label)
 
@@ -336,7 +440,11 @@ func _on_api_error(status_code: int, message: String) -> void:
 		return
 	if status_code == 401:
 		_update_session_state()
-	if _login_panel.visible:
+	if _profile_save_pending:
+		_profile_save_pending = false
+		if is_instance_valid(_edit_status):
+			_edit_status.text = tr("PROFILE_SAVE_FAILED")
+	elif _login_panel.visible:
 		_status.text = message
 
 

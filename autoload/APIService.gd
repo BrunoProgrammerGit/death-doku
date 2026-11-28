@@ -50,6 +50,9 @@ signal case_library_loaded(case_summaries: Array)
 signal case_loaded(case_data: Dictionary)
 signal case_hint_received(hint: Dictionary)
 signal admin_case_create_finished(result: Dictionary)
+signal admin_cases_loaded(cases: Array)
+signal admin_cases_load_failed(message: String)
+signal admin_case_delete_finished(result: Dictionary)
 
 signal classic_match_created(match_data: Dictionary)
 signal classic_attempt_finished(result: Dictionary)
@@ -251,6 +254,48 @@ func has_session() -> bool:
 ## admin controls should be shown. The API still enforces ADMIN authorization.
 func has_role(role_name: String) -> bool:
 	return has_session() and current_user_roles.has(role_name.strip_edges().to_upper())
+
+
+func load_admin_cases() -> void:
+	_load_admin_cases_async()
+
+
+func _load_admin_cases_async() -> void:
+	if not has_role("ADMIN"):
+		api_error.emit(403, "ADMIN_REQUIRED")
+		return
+	var result := await _api_request(HTTPClient.METHOD_GET, "/casos/cases", {}, null, "message")
+	var status := int(result.get("status", 0))
+	var data: Variant = result.get("data", null)
+	if status >= 200 and status < 300 and data is Array:
+		admin_cases_loaded.emit(data)
+		return
+	var message := str(result.get("message", "No se pudieron cargar los casos."))
+	if bool(result.get("transport_error", false)):
+		message = "No se pudo conectar con el servidor."
+	admin_cases_load_failed.emit(message)
+
+
+func delete_admin_case(case_id: String) -> void:
+	_delete_admin_case_async(case_id.strip_edges())
+
+
+func _delete_admin_case_async(case_id: String) -> void:
+	if not has_role("ADMIN"):
+		admin_case_delete_finished.emit({"success": false, "message": "Se requiere una cuenta administradora."})
+		return
+	if case_id.is_empty():
+		admin_case_delete_finished.emit({"success": false, "message": "Id de caso inválido."})
+		return
+	var result := await _api_request(HTTPClient.METHOD_DELETE, "/casos/admin/cases/" + case_id.uri_encode(), {}, null, "message")
+	var status := int(result.get("status", 0))
+	if status >= 200 and status < 300:
+		admin_case_delete_finished.emit({"success": true, "id": case_id})
+		return
+	var message := str(result.get("message", "No se pudo borrar el caso."))
+	if bool(result.get("transport_error", false)):
+		message = "No se pudo conectar con el servidor."
+	admin_case_delete_finished.emit({"success": false, "id": case_id, "message": message})
 
 
 func create_admin_case(case_payload: Dictionary) -> void:

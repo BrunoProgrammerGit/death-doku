@@ -188,6 +188,12 @@ func _start_game(mode: String = "classic") -> void:
 			UIManager.show_toast(tr("OFFLINE_VERSUS_UNAVAILABLE"), "info")
 			return
 		APIService.selected_case = {}
+		APIService.selected_mode = "versus"
+		# La biblioteca conserva Volver y abre el inicio de sesión si hace falta.
+		var library_error := get_tree().change_scene_to_file("res://scenes/cases/CaseLibrary.tscn")
+		if library_error != OK:
+			push_error("Could not open the case library: %s" % error_string(library_error))
+		return
 	APIService.selected_mode = mode
 	var destination := (
 		"res://scenes/board/GameBoard.tscn"
