@@ -4,6 +4,7 @@ const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 const PIXEL_ICON_SCRIPT = preload("res://scenes/board/PixelArtIcon.gd")
 const LocalPlayerData = preload("res://scenes/user/LocalPlayerData.gd")
 const OfflineDemoCase = preload("res://data/OfflineDemoCase.gd")
+const AUDIO_SETTINGS_MODAL = preload("res://scenes/settings/AudioSettingsModal.gd")
 const INK := Color("#222222")
 
 var _active_toast: PanelContainer
@@ -12,9 +13,11 @@ var _toast_layer: CanvasLayer
 var _service_layer: CanvasLayer
 var _service_banner: PanelContainer
 var _service_retry_button: Button
+var _audio_settings_modal: CanvasLayer
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	TranslationServer.set_locale(LocalPlayerData.load_locale())
 	_toast_layer = CanvasLayer.new()
 	_toast_layer.layer = 100
@@ -27,6 +30,32 @@ func _ready() -> void:
 	APIService.backend_unavailable.connect(_on_backend_unavailable)
 	APIService.backend_available.connect(_on_backend_available)
 	APIService.versus_queue_state_changed.connect(_on_versus_queue_state_changed)
+
+
+func open_audio_settings(pause_game: bool = false) -> void:
+	if is_instance_valid(_audio_settings_modal):
+		return
+	var tree := get_tree()
+	var previous_pause_state := tree.paused
+	if pause_game:
+		if not previous_pause_state and is_instance_valid(tree.current_scene):
+			if tree.current_scene.has_method("_pause_for_audio_settings"):
+				tree.current_scene.call("_pause_for_audio_settings")
+		tree.paused = true
+	_audio_settings_modal = AUDIO_SETTINGS_MODAL.new() as CanvasLayer
+	_audio_settings_modal.configure_pause_state(previous_pause_state)
+	_audio_settings_modal.closed.connect(_on_audio_settings_closed)
+	add_child(_audio_settings_modal)
+
+
+func _on_audio_settings_closed(previous_pause_state: bool) -> void:
+	if is_instance_valid(_audio_settings_modal):
+		_audio_settings_modal.queue_free()
+	_audio_settings_modal = null
+	if not previous_pause_state and is_instance_valid(get_tree().current_scene):
+		if get_tree().current_scene.has_method("_resume_after_audio_settings"):
+			get_tree().current_scene.call("_resume_after_audio_settings")
+	get_tree().paused = previous_pause_state
 
 
 func _on_versus_queue_state_changed(active: bool) -> void:

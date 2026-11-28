@@ -37,6 +37,7 @@ var _timed_match_started: bool = false
 var _countdown_audio_played: bool = false
 var _timed_deadline_unix: int = 0
 var _server_clock_offset: float = 0.0
+var _audio_settings_pause_started_msec: int = -1
 var _api_x_offset: int = 0
 var _api_y_offset: int = 0
 var _default_floor_id: String = ""
@@ -218,6 +219,18 @@ func _process(delta: float) -> void:
 			_request_versus_matches()
 
 
+func _pause_for_audio_settings() -> void:
+	_audio_settings_pause_started_msec = Time.get_ticks_msec()
+
+
+func _resume_after_audio_settings() -> void:
+	if _audio_settings_pause_started_msec < 0:
+		return
+	var pause_duration := float(Time.get_ticks_msec() - _audio_settings_pause_started_msec) / 1000.0
+	_server_clock_offset += pause_duration
+	_audio_settings_pause_started_msec = -1
+
+
 func _build_interface() -> void:
 	PIXEL_UI_STYLE.apply_theme(self)
 	add_theme_color_override("font_color", INK)
@@ -308,6 +321,10 @@ func _build_interface() -> void:
 	back_button.pressed.connect(_leave_board)
 	back_button.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	header.add_child(back_button)
+	var settings_button := _button(tr("MENU_OPTIONS"))
+	settings_button.pressed.connect(UIManager.open_audio_settings.bind(true))
+	settings_button.pressed.connect(AudioManager.play_effect.bind("settings_button"))
+	header.add_child(settings_button)
 
 	_board_layout = GridContainer.new()
 	_board_layout.columns = 2
