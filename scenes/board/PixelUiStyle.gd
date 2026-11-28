@@ -65,6 +65,15 @@ static func ui_theme() -> Theme:
 		"focus", "LineEdit", flat_panel(Color("#FBF5E9"), 8.0)
 	)
 	pixel_theme.set_stylebox("read_only", "LineEdit", flat_panel(Color("#F1ECE2"), 8.0))
+	pixel_theme.set_color("font_color", "TextEdit", INK)
+	pixel_theme.set_color("font_readonly_color", "TextEdit", MUTED_INK)
+	pixel_theme.set_color("font_placeholder_color", "TextEdit", MUTED_INK)
+	pixel_theme.set_color("font_selected_color", "TextEdit", LIGHT_INK)
+	pixel_theme.set_color("caret_color", "TextEdit", ACCENT)
+	pixel_theme.set_color("selection_color", "TextEdit", Color("#94652A", 0.45))
+	pixel_theme.set_stylebox("normal", "TextEdit", flat_panel(Color("#FFFDF9"), 8.0))
+	pixel_theme.set_stylebox("focus", "TextEdit", flat_panel(Color("#FBF5E9"), 8.0))
+	pixel_theme.set_stylebox("read_only", "TextEdit", flat_panel(Color("#F1ECE2"), 8.0))
 	pixel_theme.set_stylebox("panel", "PanelContainer", paper_panel(10.0))
 	_ui_theme = pixel_theme
 	return _ui_theme

@@ -271,7 +271,15 @@ func _create_admin_case_async(case_payload: Dictionary) -> void:
 	var message := str(result.get("message", "No se pudo publicar el caso."))
 	if bool(result.get("transport_error", false)):
 		message = "No se pudo conectar con el servidor."
-	admin_case_create_finished.emit({"success": false, "message": message, "status": status})
+	var details: Variant = {}
+	var response_data: Variant = result.get("data", {})
+	if response_data is Dictionary:
+		details = response_data.get("details", response_data.get("errors", {}))
+		if details is Dictionary and details.get("errors", null) is Array:
+			details = details["errors"]
+	admin_case_create_finished.emit({
+		"success": false, "message": message, "status": status, "details": details
+	})
 
 
 func set_retry_action(action: Callable) -> void:

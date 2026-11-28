@@ -471,6 +471,14 @@ func _build_case_admin_window() -> void:
 	_admin_window.theme = PIXEL_UI_STYLE.ui_theme()
 	add_child(_admin_window)
 
+	var paper_background := PanelContainer.new()
+	paper_background.name = "AdminPaperBackground"
+	paper_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	paper_background.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(0.0))
+	paper_background.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	paper_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_admin_window.add_child(paper_background)
+
 	var margin := MarginContainer.new()
 	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margin.add_theme_constant_override("margin_left", 18)
@@ -485,7 +493,7 @@ func _build_case_admin_window() -> void:
 	heading.add_theme_font_size_override("font_size", 22)
 	layout.add_child(heading)
 	var instructions := _label(
-		"El JSON debe incluir título, categoría, dificultad, tablero, personajes, pistas y solución. El servidor valida todos los campos."
+		"Incluye título, una categoría admitida (por ejemplo MUSEO), dificultad, tablero, personajes, pistas y una solución única. Si el servidor rechaza el JSON, aquí verás el detalle para corregirlo."
 	)
 	instructions.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	layout.add_child(instructions)
@@ -557,12 +565,15 @@ func _submit_admin_case() -> void:
 
 
 func _on_admin_case_create_finished(result: Dictionary) -> void:
+	if is_instance_valid(_admin_publish_button):
+		_admin_publish_button.disabled = false
 	if not is_instance_valid(_admin_window) or not _admin_window.visible:
 		return
-	_admin_publish_button.disabled = false
 	if not bool(result.get("success", false)):
-		_admin_status.text = str(result.get("message", "No se pudo publicar el caso."))
+		_admin_status.text = _admin_case_error_text(result)
+		_admin_status.add_theme_color_override("font_color", Color("#A43D31"))
 		return
+	_admin_status.add_theme_color_override("font_color", Color("#3D6B4F"))
 	var created: Variant = result.get("data", {})
 	var created_title := str(created.get("title", "el expediente")) if created is Dictionary else "el expediente"
 	_admin_status.text = "Caso publicado correctamente: %s" % created_title
@@ -573,6 +584,28 @@ func _on_admin_case_create_finished(result: Dictionary) -> void:
 		CASE_CATEGORIES[category_index], difficulty_values[_difficulty_filter.get_selected_id()]
 	)
 
+
+
+
+func _admin_case_error_text(result: Dictionary) -> String:
+	var message := str(result.get("message", "No se pudo publicar el caso."))
+	var details: Variant = result.get("details", null)
+	if details is Array and not details.is_empty():
+		var lines := PackedStringArray([message])
+		for detail: Variant in details:
+			var text := str(detail).strip_edges()
+			if not text.is_empty():
+				lines.append("• " + text)
+		return "\n".join(lines)
+	if details is Dictionary and not details.is_empty():
+		var errors: Variant = details.get("errors", null)
+		if errors is Array and not errors.is_empty():
+			var lines := PackedStringArray([message])
+			for detail: Variant in errors:
+				lines.append("• " + str(detail))
+			return "\n".join(lines)
+		return "%s\n%s" % [message, JSON.stringify(details)]
+	return message
 
 func _on_api_error(status_code: int, message: String) -> void:
 	if not _cases_loading or message.strip_edges() == "NOT_IMPLEMENTED":
