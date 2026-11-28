@@ -2170,8 +2170,10 @@ func _show_tutorial_completion(murderer_id: String) -> void:
 	dialog.size = Vector2i(380, 260)
 	dialog.min_size = Vector2i(340, 240)
 	dialog.unresizable = true
+	dialog.borderless = true
 	dialog.transient = true
 	dialog.exclusive = true
+	dialog.theme = PIXEL_UI_STYLE.ui_theme()
 	dialog.close_requested.connect(
 		func():
 			_result_open = false
@@ -2179,7 +2181,13 @@ func _show_tutorial_completion(murderer_id: String) -> void:
 	)
 	var frame := PanelContainer.new()
 	frame.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	frame.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(12.0))
+	var frame_style := PIXEL_UI_STYLE.flat_panel(
+		Color("#FAF6EC"), 14.0, Color("#8A6B3B"), Vector2(4.0, 4.0)
+	)
+	frame_style.set_border_width_all(3)
+	frame_style.anti_aliasing = false
+	frame.add_theme_stylebox_override("panel", frame_style)
+	frame.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	dialog.add_child(frame)
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 8)
