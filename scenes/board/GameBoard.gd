@@ -2791,6 +2791,7 @@ func _format_versus_result(won: bool, result: Dictionary) -> String:
 	var player2_name := SafeText.text(result.get("player2Name"), tr("BOARD_VERSUS_OPPONENT"))
 	var winner_id := SafeText.text(result.get("winnerId"), "")
 	var player1_id := SafeText.text(result.get("player1"), "")
+	var player2_id := SafeText.text(result.get("player2"), "")
 	var winner_name := SafeText.text(result.get("winnerName"), "")
 	if winner_name.is_empty():
 		winner_name = player1_name if winner_id == player1_id else player2_name
