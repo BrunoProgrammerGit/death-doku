@@ -12,15 +12,15 @@ var _music_value: Label
 var _sfx_slider: HSlider
 var _sfx_value: Label
 var _closing := false
+var _root_control: Control
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	layer = 130
-	PIXEL_UI_STYLE.apply_theme(self)
 	_build_interface()
-	modulate.a = 0.0
-	create_tween().tween_property(self, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_SINE)
+	_root_control.modulate.a = 0.0
+	create_tween().tween_property(_root_control, "modulate:a", 1.0, 0.18).set_trans(Tween.TRANS_SINE)
 	_music_slider.grab_focus()
 
 
@@ -29,17 +29,22 @@ func configure_pause_state(previous_pause_state: bool) -> void:
 
 
 func _build_interface() -> void:
+	_root_control = Control.new()
+	_root_control.name = "AudioSettingsRoot"
+	_root_control.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	PIXEL_UI_STYLE.apply_theme(_root_control)
+	add_child(_root_control)
 	var backdrop := ColorRect.new()
 	backdrop.name = "ModalBackdrop"
 	backdrop.color = Color(0.035, 0.027, 0.025, 0.78)
 	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(backdrop)
+	_root_control.add_child(backdrop)
 
 	var center := CenterContainer.new()
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	center.mouse_filter = Control.MOUSE_FILTER_STOP
-	add_child(center)
+	_root_control.add_child(center)
 
 	var panel := PanelContainer.new()
 	panel.custom_minimum_size = Vector2(440, 370)
@@ -169,7 +174,7 @@ func _close() -> void:
 		return
 	_closing = true
 	var tween := create_tween()
-	tween.tween_property(self, "modulate:a", 0.0, 0.14).set_trans(Tween.TRANS_SINE)
+	tween.tween_property(_root_control, "modulate:a", 0.0, 0.14).set_trans(Tween.TRANS_SINE)
 	tween.tween_callback(_finish_close)
 
 

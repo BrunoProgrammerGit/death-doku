@@ -4,6 +4,11 @@ const GOLD := Color("#A77D36")
 const MUTED := Color("#6E6259")
 const ACCENT_RED := Color("#C94D48")
 const INK := Color("#1E1815")
+const TIMED_SECONDS_BY_DIFFICULTY := {
+	"EASY": 180, "FACIL": 180, "FÁCIL": 180,
+	"MEDIUM": 300, "MEDIO": 300, "MEDIA": 300,
+	"HARD": 480, "DIFICIL": 480, "DIFÍCIL": 480, "EXPERT": 480
+}
 const PAPER_BORDER := Color("#C8BFA8")
 const CHARACTER_CARD_SCENE: PackedScene = preload("res://scenes/board/CharacterCard.tscn")
 const VISUAL_CATALOG := preload("res://data/case_visual_catalog.gd")
@@ -33,6 +38,9 @@ var timed_match_id: String = ""
 var classic_attempt_id: String = ""
 var versus_match_id: String = ""
 var hint_level: int = 1
+var _max_hint_level: int = -1
+var _pending_hint_level: int = 0
+var _hint_request_in_flight: bool = false
 var _timed_match_started: bool = false
 var _countdown_audio_played: bool = false
 var _timed_deadline_unix: int = 0
@@ -77,6 +85,9 @@ var _folder_case_metadata: Label
 var _object_legend: PanelContainer
 var _status: Label
 var _timer_label: Label
+var _timed_progress: ProgressBar
+var _timed_total_seconds: int = 300
+var _hint_button: Button
 var _versus_status_label: Label
 var _characters: GridContainer
 var _clues: VBoxContainer
@@ -272,6 +283,23 @@ func _build_interface() -> void:
 	header_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	header_panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(10.0))
 	layout.add_child(header_panel)
+	_timed_progress = ProgressBar.new()
+	_timed_progress.name = "TimedUrgencyBar"
+	_timed_progress.min_value = 0.0
+	_timed_progress.max_value = 100.0
+	_timed_progress.value = 100.0
+	_timed_progress.show_percentage = false
+	_timed_progress.custom_minimum_size.y = 16
+	_timed_progress.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_timed_progress.visible = false
+	_timed_progress.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_timed_progress.add_theme_stylebox_override(
+		"background", PIXEL_UI_STYLE.flat_panel(Color("#E8E0CE"), 0.0, Color("#2B211B"), Vector2.ZERO)
+	)
+	_timed_progress.add_theme_stylebox_override(
+		"fill", PIXEL_UI_STYLE.flat_panel(Color("#3D6B4F"), 0.0, Color("#2B211B"), Vector2.ZERO)
+	)
+	layout.add_child(_timed_progress)
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
 	header_panel.add_child(header)
@@ -462,6 +490,7 @@ func _build_interface() -> void:
 	_action_row.add_theme_constant_override("separation", 8)
 	side.add_child(_action_row)
 	var hint_button := _button(tr("BOARD_GET_HINT"))
+	_hint_button = hint_button
 	hint_button.pressed.connect(_request_hint)
 	hint_button.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	_action_row.add_child(hint_button)
@@ -972,6 +1001,11 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		selected_character.clear()
 		_hint_history.clear()
 		hint_level = 1
+		_max_hint_level = -1
+		_pending_hint_level = 0
+		_hint_request_in_flight = false
+		if is_instance_valid(_hint_button):
+			_hint_button.disabled = false
 		_tutorial_completed = false
 		_result_dialog_shown = false
 		_close_tutorial()
@@ -998,6 +1032,7 @@ func _on_case_loaded(dto: Dictionary) -> void:
 	_build_character_cards(dto.get("characters", []))
 	_render_clues()
 	var local_practice := APIService.offline_mode or bool(dto.get("offlineDemo", false))
+	_timed_progress.visible = false
 	_tutorial_pending = (
 		new_case_id == OfflineDemoCase.CASE_ID
 		and (
@@ -1015,6 +1050,10 @@ func _on_case_loaded(dto: Dictionary) -> void:
 			APIService.selected_mode = "classic"
 			_status.text = tr("OFFLINE_VERSUS_UNAVAILABLE")
 	elif APIService.selected_mode == "timed":
+		time_limit_seconds = _timed_duration_for_case(dto)
+		_timed_total_seconds = time_limit_seconds
+		_timed_progress.visible = true
+		_timed_progress.value = 100.0
 		APIService.start_timed_match(SafeText.text(dto.get("id"), ""), time_limit_seconds)
 	elif APIService.selected_mode == "versus":
 		_versus_status_label.visible = true
@@ -2237,18 +2276,33 @@ func _on_classic_attempt_finished(result: Dictionary) -> void:
 
 
 func _request_hint() -> void:
-	if _session_ended or _timed_out or case_data.is_empty():
+	if _session_ended or _timed_out or case_data.is_empty() or _hint_request_in_flight:
 		return
-	APIService.request_case_hint(SafeText.text(case_data.get("id"), ""), hint_level)
-	hint_level += 1
+	if _max_hint_level >= 0 and hint_level > _max_hint_level:
+		if is_instance_valid(_hint_button):
+			_hint_button.disabled = true
+		_status.text = (
+			tr("BOARD_TIMED_NO_HINTS")
+			if _max_hint_level == 0
+			else tr("BOARD_HINTS_EXHAUSTED") % _max_hint_level
+		)
+		return
+	_hint_request_in_flight = true
+	_pending_hint_level = hint_level
+	if is_instance_valid(_hint_button):
+		_hint_button.disabled = true
+	_status.text = tr("BOARD_HINT_LOADING")
+	APIService.request_case_hint(SafeText.text(case_data.get("id"), ""), _pending_hint_level)
 
 
 func _on_hint_received(hint: Dictionary) -> void:
 	if _session_ended:
 		return
+	_hint_request_in_flight = false
 	AudioManager.play_effect("hint")
 	var hint_text := SafeText.text(hint.get("text"), "")
-	var level := SafeText.integer(hint.get("level"), maxi(1, hint_level - 1))
+	var level := SafeText.integer(hint.get("level"), maxi(1, _pending_hint_level))
+	_pending_hint_level = 0
 	if not hint_text.is_empty():
 		var exists := false
 		for current: Dictionary in _hint_history:
@@ -2257,8 +2311,11 @@ func _on_hint_received(hint: Dictionary) -> void:
 				break
 		if not exists:
 			_hint_history.append({"level": level, "text": hint_text})
+			hint_level = maxi(hint_level, level + 1)
 		_hint_history.sort_custom(func(left: Dictionary, right: Dictionary): return int(left.get("level", 0)) < int(right.get("level", 0)))
 		_render_clues()
+	if is_instance_valid(_hint_button):
+		_hint_button.disabled = _max_hint_level >= 0 and hint_level > _max_hint_level
 	_status.text = hint_text if not hint_text.is_empty() else tr("BOARD_HINT_READY")
 	UIManager.show_toast(tr("BOARD_HINT_READY"), "hint")
 
@@ -2563,6 +2620,27 @@ func _merge_versus_saga_result(saga: Dictionary) -> void:
 
 
 func _on_api_error(status_code: int, message: String) -> void:
+	if _hint_request_in_flight:
+		_hint_request_in_flight = false
+		var failed_level := _pending_hint_level
+		_pending_hint_level = 0
+		if is_instance_valid(_hint_button):
+			_hint_button.disabled = false
+		if status_code == 404 and message.contains("Niveles disponibles"):
+			var regex := RegEx.new()
+			regex.compile("Niveles disponibles: 1 a (\\d+)")
+			var match_result := regex.search(message)
+			if match_result != null:
+				_max_hint_level = int(match_result.get_string(1))
+				if failed_level > _max_hint_level:
+					if is_instance_valid(_hint_button):
+						_hint_button.disabled = true
+					_status.text = (
+						tr("BOARD_TIMED_NO_HINTS")
+						if _max_hint_level == 0
+						else tr("BOARD_HINTS_EXHAUSTED") % _max_hint_level
+					)
+					return
 	if APIService.selected_mode == "versus":
 		_versus_search_in_flight = false
 		_versus_creation_in_flight = false
@@ -2783,6 +2861,24 @@ func _update_timer() -> void:
 	timer_style.anti_aliasing = false
 	_timer_label.add_theme_stylebox_override("normal", timer_style)
 	_timer_label.add_theme_color_override("font_color", font_color)
+	if is_instance_valid(_timed_progress) and APIService.selected_mode == "timed":
+		var progress := 100.0
+		if _timed_total_seconds > 0:
+			progress = clampf(float(displayed_seconds) / float(_timed_total_seconds) * 100.0, 0.0, 100.0)
+		_timed_progress.value = progress
+		var fill_color := Color("#3D6B4F")
+		if progress <= 20.0:
+			fill_color = Color("#C93B2B")
+		elif progress <= 50.0:
+			fill_color = Color("#C88B2A")
+		_timed_progress.add_theme_stylebox_override(
+			"fill", PIXEL_UI_STYLE.flat_panel(fill_color, 0.0, Color("#2B211B"), Vector2.ZERO)
+		)
+		_timed_progress.modulate.a = (
+			0.72 + 0.28 * absf(sin(float(Time.get_ticks_msec()) / 120.0))
+			if _timed_match_started and displayed_seconds <= 10
+			else 1.0
+		)
 
 
 func _format_versus_result(won: bool, result: Dictionary) -> String:
@@ -2938,6 +3034,11 @@ func _retry_board() -> void:
 
 func _return_to_main_menu() -> void:
 	_change_scene("res://scenes/main_menu/main_menu.tscn")
+
+
+func _timed_duration_for_case(dto: Dictionary) -> int:
+	var difficulty := SafeText.text(dto.get("difficulty"), "").strip_edges().to_upper()
+	return int(TIMED_SECONDS_BY_DIFFICULTY.get(difficulty, 300))
 
 
 func _remaining_seconds() -> int:
