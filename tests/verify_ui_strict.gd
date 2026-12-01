@@ -42,6 +42,7 @@ func _run() -> void:
 	await _test_profile_step()
 	await _test_profile_put()
 	await _test_profile_put_failure()
+	await _test_profile_best_times()
 	await _test_user_profile_nulls()
 	await _test_case_library_nulls()
 	await _test_game_board_nulls()
@@ -521,6 +522,32 @@ func _test_profile_put_failure() -> void:
 	_api.call("clear_session")
 	await _drop(modal)
 	await TestSupport.reset(self)
+
+
+func _test_profile_best_times() -> void:
+	var profile := await _spawn("res://scenes/user/UserProfile.tscn")
+	_api.profile_stats_loaded.emit({
+		"bestTimes": [
+			{"caseId": "case-one", "mode": "CLASSIC", "bestTimeSeconds": 125},
+			{"caseId": "case-two", "mode": "TIMED", "bestTimeSeconds": 62},
+			{"caseId": "case-three", "mode": "VERSUS", "bestTimeSeconds": 0},
+		]
+	})
+	await process_frame
+	var stats_list := profile.get("_stats_list") as VBoxContainer
+	var stat_texts: Array[String] = []
+	TestSupport.collect_texts(stats_list, stat_texts)
+	TestSupport.check(
+		stat_texts.has("%s · %s · case-one: 00:02:05" % [profile.tr("PROFILE_BEST_TIME"), profile.tr("CASES_MODE_CLASSIC")])
+		and stat_texts.has("%s · %s · case-two: 00:01:02" % [profile.tr("PROFILE_BEST_TIME"), profile.tr("CASES_MODE_TIMED")])
+		and stat_texts.has("%s · %s · case-three: 00:00:00" % [profile.tr("PROFILE_BEST_TIME"), profile.tr("CASES_MODE_VERSUS")]),
+		"profile renders the best-times response with distinct cases, modes and formatted seconds"
+	)
+	TestSupport.check(
+		not stat_texts.has("%s · %s: —" % [profile.tr("PROFILE_BEST_TIME"), profile.tr("CASES_ANY_DIFFICULTY")]),
+		"profile does not repeat the empty best-time fallback"
+	)
+	await _drop(profile)
 
 
 func _test_user_profile_nulls() -> void:

@@ -2829,9 +2829,18 @@ func _show_result(won: bool, result: Dictionary) -> void:
 	if not winner_id.is_empty() and not APIService.current_user_id.is_empty():
 		won = winner_id == APIService.current_user_id
 	AudioManager.play_effect("victory" if won else "game_over")
+	var match_id := SafeText.text(result.get("matchId"), "")
+	if match_id.is_empty():
+		match APIService.selected_mode:
+			"classic":
+				match_id = APIService.classic_match_id
+			"timed":
+				match_id = timed_match_id
+			"versus":
+				match_id = versus_match_id
 	LocalPlayerData.record_game(
 		{
-			"matchId": SafeText.text(result.get("matchId"), ""),
+			"matchId": match_id,
 			"caseId": SafeText.text(case_data.get("id"), ""),
 			"title": SafeText.text(case_data.get("title"), tr("CASES_UNTITLED")),
 			"mode": APIService.selected_mode,
