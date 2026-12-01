@@ -75,6 +75,11 @@ static func ui_theme() -> Theme:
 	pixel_theme.set_stylebox("focus", "TextEdit", flat_panel(Color("#FBF5E9"), 8.0))
 	pixel_theme.set_stylebox("read_only", "TextEdit", flat_panel(Color("#F1ECE2"), 8.0))
 	pixel_theme.set_stylebox("panel", "PanelContainer", paper_panel(10.0))
+	pixel_theme.set_color("font_color", "TooltipLabel", INK)
+	pixel_theme.set_font_size("font_size", "TooltipLabel", 14)
+	pixel_theme.set_stylebox(
+		"panel", "TooltipPanel", flat_panel(PAPER_BUTTON, 8.0, BORDER_INK, Vector2(2, 2))
+	)
 	_ui_theme = pixel_theme
 	return _ui_theme
 

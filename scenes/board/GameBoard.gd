@@ -1022,6 +1022,10 @@ func _on_case_loaded(dto: Dictionary) -> void:
 		new_case_id == OfflineDemoCase.CASE_ID
 		and (bool(dto.get("localTutorial", false)) or bool(dto.get("offlineDemo", false)))
 	)
+	if is_tutorial_mode and dto.get("hints") is Array:
+		_max_hint_level = (dto.get("hints") as Array).size()
+		if is_instance_valid(_hint_button):
+			_hint_button.disabled = _max_hint_level == 0
 	APIService.selected_case = dto
 	_case_title.text = SafeText.text(dto.get("title"), tr("BOARD_TITLE"))
 	if is_instance_valid(_folder_transition_title):
@@ -2012,6 +2016,9 @@ func _validate_solution() -> void:
 	if _is_local_tutorial():
 		_validate_tutorial_solution()
 		return
+	if _positions_for_api().is_empty():
+		_status.text = tr("BOARD_PLACE_CHARACTER_BEFORE_VALIDATE")
+		return
 	_request_started = true
 	_set_validation_pending(true)
 	APIService.set_retry_action(Callable(self, "_retry_validation"))
@@ -2057,10 +2064,7 @@ func _validate_solution() -> void:
 
 
 func _is_local_tutorial() -> bool:
-	return (
-		SafeText.text(case_data.get("id"), "") == OfflineDemoCase.CASE_ID
-		and (bool(case_data.get("localTutorial", false)) or bool(case_data.get("offlineDemo", false)))
-	)
+	return SafeText.text(case_data.get("id"), "") == OfflineDemoCase.CASE_ID
 
 
 func _validate_tutorial_solution() -> void:
@@ -2312,6 +2316,20 @@ func _request_hint() -> void:
 	if is_instance_valid(_hint_button):
 		_hint_button.disabled = true
 	_status.text = tr("BOARD_HINT_LOADING")
+	if _is_local_tutorial():
+		var local_hints: Variant = case_data.get("hints", [])
+		if local_hints is Array and _pending_hint_level <= local_hints.size():
+			var local_hint: Variant = local_hints[_pending_hint_level - 1]
+			if local_hint is Dictionary:
+				_on_hint_received(local_hint)
+				return
+		_hint_request_in_flight = false
+		_pending_hint_level = 0
+		_max_hint_level = local_hints.size() if local_hints is Array else 0
+		if is_instance_valid(_hint_button):
+			_hint_button.disabled = true
+		_status.text = tr("BOARD_HINTS_EXHAUSTED") % _max_hint_level
+		return
 	APIService.request_case_hint(SafeText.text(case_data.get("id"), ""), _pending_hint_level)
 
 
@@ -2824,12 +2842,7 @@ func _show_result(won: bool, result: Dictionary) -> void:
 		}
 	)
 	if APIService.selected_mode == "versus":
-		_show_pixel_modal(
-			tr("BOARD_VERSUS_RESULT_TITLE"),
-			_format_versus_result(won, result),
-			[{"text": tr("BOARD_RETURN_MENU"), "action": _return_to_main_menu, "primary": true}],
-			_return_to_main_menu
-		)
+		_show_versus_result_dialog(won, result)
 		return
 	var result_title := tr("BOARD_CASE_CLEARED") if won else tr("BOARD_NOT_SOLVED")
 	var outcome_text := (
@@ -2846,7 +2859,19 @@ func _show_result(won: bool, result: Dictionary) -> void:
 		outcome_text += "\n" + tr("BOARD_SAGA_CONFIRMED")
 	elif SafeText.text(result.get("sagaStatus"), "") == "CANCELLED":
 		outcome_text += "\n" + tr("BOARD_SAGA_CANCELLED")
-	_show_pixel_modal(result_title, outcome_text, [], _return_to_main_menu)
+	var result_actions: Array[Dictionary] = []
+	if won:
+		result_actions.append(
+			{"text": tr("BOARD_RETURN_HOME"), "action": _return_to_main_menu, "primary": true}
+		)
+	else:
+		result_actions.append(
+			{"text": tr("BOARD_TIMEOUT_RETRY"), "action": _retry_board, "primary": true}
+		)
+		result_actions.append(
+			{"text": tr("BOARD_RETURN_HOME"), "action": _return_to_main_menu, "primary": false}
+		)
+	_show_pixel_modal(result_title, outcome_text, result_actions, _return_to_main_menu)
 	UIManager.show_toast(
 		tr("BOARD_RESULT_WIN") if won else tr("BOARD_RESULT_LOSS"), "success" if won else "error"
 	)
@@ -2961,6 +2986,220 @@ func _format_versus_result(won: bool, result: Dictionary) -> String:
 
 func _format_clock(seconds: int) -> String:
 	return "%02d:%02d" % [int(seconds / 60), seconds % 60]
+
+
+func _show_versus_result_dialog(won: bool, result: Dictionary) -> void:
+	_clear_pixel_modal()
+	var layer := CanvasLayer.new()
+	layer.layer = 120
+	add_child(layer)
+	_modal_layer = layer
+	var overlay := Control.new()
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	layer.add_child(overlay)
+	var dim := ColorRect.new()
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color("#1E1815", 0.72)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(dim)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(center)
+	var viewport_size := get_viewport_rect().size
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(
+		minf(760.0, maxf(340.0, viewport_size.x - 48.0)),
+		minf(540.0, maxf(320.0, viewport_size.y - 32.0))
+	)
+	panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(16.0))
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	center.add_child(panel)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 8)
+	panel.add_child(content)
+	var title_row := HBoxContainer.new()
+	content.add_child(title_row)
+	var title := _result_label(tr("BOARD_VERSUS_RESULT_TITLE"), 23, INK)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	title_row.add_child(title)
+	var close_button := _button("×")
+	close_button.custom_minimum_size = Vector2(36, 36)
+	close_button.tooltip_text = tr("UI_CLOSE")
+	close_button.pressed.connect(_on_pixel_modal_action.bind(_return_to_main_menu))
+	title_row.add_child(close_button)
+
+	var player1_name := SafeText.text(result.get("player1Name"), tr("BOARD_VERSUS_OPPONENT"))
+	var player2_name := SafeText.text(result.get("player2Name"), tr("BOARD_VERSUS_OPPONENT"))
+	var player1_id := SafeText.text(result.get("player1"), "")
+	var player2_id := SafeText.text(result.get("player2"), "")
+	var winner_id := SafeText.text(result.get("winnerId"), "")
+	var winner_name := SafeText.text(result.get("winnerName"), "")
+	if winner_name.is_empty():
+		winner_name = player1_name if winner_id == player1_id else player2_name
+	var winner_card := _result_card(
+		content,
+		Color("#E5EEDC") if won else Color("#F4E7DC"),
+		Color("#57754C") if won else Color("#A85243")
+	)
+	var winner_content := VBoxContainer.new()
+	winner_content.add_theme_constant_override("separation", 2)
+	winner_card.add_child(winner_content)
+	winner_content.add_child(_result_label(tr("BOARD_VERSUS_WINNER_LABEL"), 13, MUTED))
+	var winner_name_label := _result_label(winner_name, 22, INK)
+	winner_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	winner_content.add_child(winner_name_label)
+	winner_content.add_child(
+		_result_label(tr("BOARD_RESULT_WIN") if won else tr("BOARD_RESULT_LOSS"), 14, MUTED)
+	)
+
+	var players_row := HBoxContainer.new()
+	players_row.add_theme_constant_override("separation", 8)
+	players_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_child(players_row)
+	var winner_time := SafeText.integer(result.get("timeSeconds"), -1)
+	var winner_time_text := _format_clock(winner_time) if winner_time >= 0 else tr("BOARD_TIME_UNAVAILABLE")
+	var unfinished_text := tr("BOARD_VERSUS_NOT_FINISHED")
+	players_row.add_child(
+		_result_player_card(
+			player1_name,
+			winner_time_text if winner_id == player1_id else unfinished_text,
+			winner_id == player1_id
+		)
+	)
+	players_row.add_child(
+		_result_player_card(
+			player2_name,
+			winner_time_text if winner_id == player2_id else unfinished_text,
+			winner_id == player2_id
+		)
+	)
+
+	var case_title := SafeText.text(case_data.get("title"), tr("BOARD_TITLE"))
+	var case_card := _result_card(content, Color("#F7F1E3"), Color("#B79A6A"))
+	var case_label := _result_label("%s  ·  %s" % [tr("BOARD_CASE_FILE"), case_title], 14, INK)
+	case_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	case_card.add_child(case_label)
+
+	var local_player_id := SafeText.text(result.get("userId"), APIService.current_user_id)
+	var opponent_name := player1_name
+	if local_player_id == player1_id:
+		opponent_name = player2_name
+	elif local_player_id != player2_id:
+		opponent_name = player2_name if (won or winner_id == player1_id) else player1_name
+	var opponent_progress := float(_opponent_progress.value)
+	var response_progress: Variant = result.get("rival", null)
+	if response_progress is int or response_progress is float:
+		opponent_progress = clampf(float(response_progress), 0.0, 1.0)
+	var progress_box := VBoxContainer.new()
+	progress_box.add_theme_constant_override("separation", 4)
+	content.add_child(progress_box)
+	progress_box.add_child(
+		_result_label(
+			tr("BOARD_VERSUS_RIVAL_PROGRESS") % [opponent_name, roundi(opponent_progress * 100.0)],
+			14,
+			INK
+		)
+	)
+	var progress := ProgressBar.new()
+	progress.min_value = 0.0
+	progress.max_value = 100.0
+	progress.value = opponent_progress * 100.0
+	progress.show_percentage = false
+	progress.custom_minimum_size.y = 16
+	progress.add_theme_stylebox_override(
+		"background", PIXEL_UI_STYLE.flat_panel(Color("#E1D8C7"), 0.0, Color("#8F806C"), Vector2.ZERO)
+	)
+	progress.add_theme_stylebox_override(
+		"fill", PIXEL_UI_STYLE.flat_panel(PIXEL_UI_STYLE.PRIMARY_BUTTON, 0.0, Color("#2F523D"), Vector2.ZERO)
+	)
+	progress_box.add_child(progress)
+
+	var solution: Variant = result.get("solution", [])
+	if solution is Array and not solution.is_empty():
+		var solution_card := _result_card(content, Color("#FBF7EC"), Color("#B79A6A"))
+		var solution_content := VBoxContainer.new()
+		solution_content.add_theme_constant_override("separation", 6)
+		solution_card.add_child(solution_content)
+		solution_content.add_child(_result_label(tr("BOARD_VERSUS_SOLUTION"), 16, INK))
+		var scroll := ScrollContainer.new()
+		scroll.custom_minimum_size.y = 112
+		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		solution_content.add_child(scroll)
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_theme_constant_override("h_separation", 8)
+		grid.add_theme_constant_override("v_separation", 6)
+		scroll.add_child(grid)
+		for position: Variant in solution:
+			if not position is Dictionary:
+				continue
+			var character_id := SafeText.text(position.get("characterId"), "")
+			var character := _character_by_id(character_id)
+			var character_name := SafeText.text(
+				character.get("name"),
+				character_id if not character_id.is_empty() else tr("CHARACTER_UNKNOWN")
+			)
+			var x := SafeText.integer(position.get("x"), 0) - _api_x_offset + 1
+			var y := SafeText.integer(position.get("y"), 0) - _api_y_offset + 1
+			var item := _result_card(grid, Color("#F3EFE6"), Color("#D0C2A9"))
+			item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			var item_row := HBoxContainer.new()
+			item_row.add_theme_constant_override("separation", 8)
+			item.add_child(item_row)
+			var name_label := _result_label(character_name, 14, INK)
+			name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			item_row.add_child(name_label)
+			item_row.add_child(_result_label("%d × %d" % [x, y], 14, MUTED))
+
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	content.add_child(actions)
+	var return_button := _button(tr("BOARD_RETURN_MENU"), true)
+	return_button.pressed.connect(_on_pixel_modal_action.bind(_return_to_main_menu))
+	actions.add_child(return_button)
+
+
+func _result_card(parent: Container, background: Color, border: Color) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override(
+		"panel", PIXEL_UI_STYLE.flat_panel(background, 8.0, border, Vector2.ZERO)
+	)
+	parent.add_child(card)
+	return card
+
+
+func _result_player_card(player_name: String, outcome: String, is_winner: bool) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.add_theme_stylebox_override(
+		"panel",
+		PIXEL_UI_STYLE.flat_panel(
+			Color("#F7F1E3"), 8.0, Color("#94652A") if is_winner else Color("#C8BFA8"), Vector2.ZERO
+		)
+	)
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 3)
+	card.add_child(layout)
+	var name_label := _result_label(player_name, 16, INK)
+	name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	layout.add_child(name_label)
+	layout.add_child(_result_label(outcome, 13, MUTED))
+	return card
+
+
+func _result_label(text: String, font_size: int, color: Color) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	return label
 
 
 func _show_pixel_modal(

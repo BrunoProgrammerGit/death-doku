@@ -110,14 +110,22 @@ func _build_interface() -> void:
 	var root := VBoxContainer.new()
 	root.add_theme_constant_override("separation", 12)
 	margin.add_child(root)
+	var intro_panel := PanelContainer.new()
+	intro_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	intro_panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(12.0))
+	intro_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	root.add_child(intro_panel)
+	var intro_content := VBoxContainer.new()
+	intro_content.add_theme_constant_override("separation", 6)
+	intro_panel.add_child(intro_content)
 	_title = Label.new()
 	_title.add_theme_font_size_override("font_size", 24)
 	_title.add_theme_color_override("font_color", INK)
-	root.add_child(_title)
+	intro_content.add_child(_title)
 	_hint = Label.new()
 	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hint.add_theme_color_override("font_color", MUTED)
-	root.add_child(_hint)
+	_hint.add_theme_color_override("font_color", INK)
+	intro_content.add_child(_hint)
 
 	_initial_box = _state_box(root)
 	_start_button = _button(tr("AUTH_DEVICE_START"))

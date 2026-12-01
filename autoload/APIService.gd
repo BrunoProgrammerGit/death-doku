@@ -72,6 +72,7 @@ signal profile_loaded(profile: Dictionary)
 signal profile_stats_loaded(stats: Dictionary)
 signal achievements_loaded(achievements: Array)
 signal ranking_loaded(entries: Array)
+signal public_display_name_loaded(user_id: String, display_name: String)
 signal history_loaded(entries: Array)
 
 ## Emitted when an in-flight refresh finishes. Private to the client: screens
@@ -800,6 +801,32 @@ func _load_ranking_async(limit: int) -> void:
 		api_error.emit(502, "INVALID_RESPONSE")
 		return
 	ranking_loaded.emit(data)
+
+
+func load_public_display_name(user_id: String) -> void:
+	var safe_id := user_id.strip_edges()
+	if safe_id.is_empty() or access_token.is_empty():
+		return
+	_load_public_display_name_async(safe_id)
+
+
+func _load_public_display_name_async(user_id: String) -> void:
+	var result := await _api_request(
+		HTTPClient.METHOD_GET,
+		"/usuarios/users/" + user_id.uri_encode() + "/public-display-name",
+		{},
+		null,
+		"message"
+	)
+	if (
+		bool(result.get("stale", false))
+		or int(result.get("status", 0)) < 200
+		or int(result.get("status", 0)) >= 300
+	):
+		return
+	var data: Variant = result.get("data", null)
+	if data is Dictionary:
+		public_display_name_loaded.emit(user_id, SafeText.text(data.get("displayName"), ""))
 
 
 func load_match_history() -> void:

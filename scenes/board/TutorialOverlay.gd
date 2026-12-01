@@ -59,6 +59,7 @@ func _ready() -> void:
 	_frame.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_frame.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(12.0))
 	viewport.add_child(_frame)
+	get_viewport().size_changed.connect(_position_frame_away_from_targets)
 
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", 8)
@@ -138,6 +139,28 @@ func _show_step() -> void:
 				_highlight_targets.append(target_value)
 	if is_instance_valid(_highlight_overlay):
 		_highlight_overlay.queue_redraw()
+	_position_frame_away_from_targets()
+
+
+func _position_frame_away_from_targets() -> void:
+	if not is_instance_valid(_frame):
+		return
+	var viewport_height := get_viewport().get_visible_rect().size.y
+	var target_center_y := -1.0
+	for target in _highlight_targets:
+		if not is_instance_valid(target) or not target.is_visible_in_tree():
+			continue
+		var target_rect := target.get_global_rect()
+		target_center_y = (
+			target_rect.get_center().y
+			if target_center_y < 0.0
+			else (target_center_y + target_rect.get_center().y) * 0.5
+		)
+	var place_at_top := target_center_y >= viewport_height * 0.55
+	_frame.anchor_top = 0.0 if place_at_top else 1.0
+	_frame.anchor_bottom = 0.0 if place_at_top else 1.0
+	_frame.offset_top = 12.0 if place_at_top else -218.0
+	_frame.offset_bottom = 218.0 if place_at_top else -12.0
 
 
 func _advance() -> void:

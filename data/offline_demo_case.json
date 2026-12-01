@@ -102,6 +102,12 @@
     {"id": "demo-sara-1", "scope": "CHARACTER", "characterId": "demo-sara", "text": "Estaba junto a una planta."},
     {"id": "demo-diego-1", "scope": "CHARACTER", "characterId": "demo-diego", "text": "Estaba junto a una estantería."}
   ],
+  "hints": [
+    {"level": 1, "text": "Empieza por las pistas que nombran objetos: alfombra, mesa, planta y estantería."},
+    {"level": 2, "text": "Lucía debe ir en la casilla de la alfombra, en la fila 3 y columna 3."},
+    {"level": 3, "text": "Busca una casilla vecina a la mesa para Mateo; luego cruza las pistas de Sara y Diego para descartar posiciones."},
+    {"level": 4, "text": "La víctima también ocupa una casilla. En este caso de práctica, Diego es el culpable."}
+  ],
   "solution": {
     "positions": [
       {"characterId": "demo-lucia", "x": 2, "y": 2},

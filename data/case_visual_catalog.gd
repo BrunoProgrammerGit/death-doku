@@ -83,8 +83,30 @@ const BACKGROUND_PATHS: Dictionary = {
 	"background.tourist": "res://Imagenes/Fondos/turistico.png"
 }
 
+static var _bed_display_texture: AtlasTexture
+
 static func texture_for(asset_id: String) -> Texture2D:
-	return _load_texture(str(ASSET_PATHS.get(asset_id.strip_edges(), "")))
+	var normalized_id := asset_id.strip_edges()
+	var texture := _load_texture(str(ASSET_PATHS.get(normalized_id, "")))
+	if normalized_id == "obstacle.bed" and texture != null:
+		return _trim_transparent_bed_margin(texture)
+	return texture
+
+
+static func _trim_transparent_bed_margin(texture: Texture2D) -> Texture2D:
+	if _bed_display_texture != null:
+		return _bed_display_texture
+	var image := texture.get_image()
+	if image == null:
+		return texture
+	var used_rect := image.get_used_rect()
+	if used_rect.size.x <= 0 or used_rect.size.y <= 0:
+		return texture
+	_bed_display_texture = AtlasTexture.new()
+	_bed_display_texture.atlas = texture
+	_bed_display_texture.region = used_rect
+	_bed_display_texture.filter_clip = true
+	return _bed_display_texture
 
 
 static func background_for(asset_id: String) -> Texture2D:

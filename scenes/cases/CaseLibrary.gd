@@ -175,21 +175,30 @@ func _build_interface() -> void:
 	filters.custom_minimum_size.x = 630
 	filters.add_theme_constant_override("separation", 10)
 	var filter_panel := PanelContainer.new()
-	filter_panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(8.0))
+	filter_panel.custom_minimum_size.y = 48
+	filter_panel.add_theme_stylebox_override(
+		"panel", PIXEL_UI_STYLE.flat_panel(Color("#F3EFE6"), 8.0, Color("#94652A"), Vector2(2, 2))
+	)
 	filter_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	filter_scroll.add_child(filter_panel)
 	filter_panel.add_child(filters)
 	var category_label := _label(tr("CASES_CATEGORY"))
+	category_label.add_theme_color_override("font_color", INK)
+	category_label.add_theme_font_size_override("font_size", 14)
 	filters.add_child(category_label)
 	_category_filter = OptionButton.new()
+	_category_filter.custom_minimum_size.y = 34
 	for index in CASE_CATEGORY_KEYS.size():
 		_category_filter.add_item(tr(CASE_CATEGORY_KEYS[index]), index)
 	_category_filter.item_selected.connect(_load_filtered_cases)
 	_category_filter.item_selected.connect(func(_index: int): AudioManager.play_effect("ui_toggle"))
 	filters.add_child(_category_filter)
 	var difficulty_label := _label(tr("CASES_DIFFICULTY"))
+	difficulty_label.add_theme_color_override("font_color", INK)
+	difficulty_label.add_theme_font_size_override("font_size", 14)
 	filters.add_child(difficulty_label)
 	_difficulty_filter = OptionButton.new()
+	_difficulty_filter.custom_minimum_size.y = 34
 	_difficulty_filter.add_item(tr("CASES_ANY_DIFFICULTY"), 0)
 	_difficulty_filter.add_item(tr("CASES_EASY"), 1)
 	_difficulty_filter.add_item(tr("CASES_MEDIUM"), 2)
@@ -229,8 +238,19 @@ func _build_interface() -> void:
 	_case_list.add_theme_constant_override("h_separation", 14)
 	_case_list.add_theme_constant_override("v_separation", 14)
 	_case_scroll.add_child(_case_list)
+	var status_panel := PanelContainer.new()
+	status_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	status_panel.add_theme_stylebox_override(
+		"panel", PIXEL_UI_STYLE.flat_panel(Color("#F3EFE6"), 6.0, Color("#94652A"), Vector2(2, 2))
+	)
+	status_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	layout.add_child(status_panel)
 	_status = _label(tr("CASES_LOADING"))
-	layout.add_child(_status)
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.custom_minimum_size.y = 22
+	_status.add_theme_font_size_override("font_size", 14)
+	_status.add_theme_color_override("font_color", INK)
+	status_panel.add_child(_status)
 	_auth_modal = load("res://scenes/user/AuthModal.tscn").instantiate() as Window
 	add_child(_auth_modal)
 

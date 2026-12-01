@@ -65,6 +65,7 @@ BOARD_TIMEOUT_TITLE,Tiempo agotado,Time's up
 BOARD_TIMEOUT_BODY,El tablero quedó bloqueado. Puedes reintentar el caso o volver al menú.,The board is locked. You can retry the case or return to the menu.
 BOARD_TIMEOUT_RETRY,Reintentar,Retry
 BOARD_RETURN_MENU,Volver al menú,Return to menu
+BOARD_RETURN_HOME,Volver al inicio,Return to main menu
 BOARD_TIME_UNAVAILABLE,No disponible,Unavailable
 BOARD_CASE_FILE,EXPEDIENTE FORENSE,FORENSIC CASE FILE
 BOARD_CASE_OBJECTS,Elementos del caso,Case objects
@@ -98,6 +99,7 @@ BOARD_AUTO_X_STATUS,Auto-X activado.,Auto-X enabled.
 BOARD_NOTES,Modo notas,Notes mode
 BOARD_NOT_OCCUPIABLE,Elementos no ocupables,Non-occupiable items
 BOARD_NOT_SOLVED,Deducción incompleta,Deduction incomplete
+BOARD_PLACE_CHARACTER_BEFORE_VALIDATE,Coloca al menos un personaje en el tablero antes de validar.,Place at least one character on the board before validating.
 BOARD_NO_CLUES,No hay indicios disponibles.,No evidence available.
 BOARD_NO_OBJECTS,Sin elementos,No items
 BOARD_OCCUPIABLE,Elementos ocupables,Occupiable items
@@ -116,6 +118,7 @@ BOARD_CANCEL_MATCH,Cancelar,Cancel
 BOARD_CANCELLING_MATCH,Cancelando sala...,Cancelling room...
 BOARD_VERSUS_RESULT_TITLE,RESULTADO VERSUS,VERSUS RESULT
 BOARD_VERSUS_WINNER,Ganador: %s,Winner: %s
+BOARD_VERSUS_WINNER_LABEL,Ganador,Winner
 BOARD_VERSUS_SOLUTION,Solución del caso:,Case solution:
 BOARD_VERSUS_NOT_FINISHED,No resolvió antes del final,Did not solve before match ended
 BOARD_VERSUS_RIVAL_PROGRESS,Progreso de %s: %d%%,%s progress: %d%%
@@ -204,6 +207,7 @@ PROFILE_EXPERIENCE,Experiencia,Experience
 PROFILE_LOGIN,Iniciar sesión,Sign in
 PROFILE_LOGIN_OK,Sesión iniciada.,Signed in.
 PROFILE_LOGIN_REQUIRED,Inicia sesión para cargar tu perfil.,Sign in to load your profile.
+PROFILE_LEVEL,Nivel %d,Level %d
 PROFILE_LOGOUT,Cerrar sesión,Sign out
 PROFILE_NO_ACHIEVEMENTS,Aún no hay logros desbloqueados.,No achievements unlocked yet.
 PROFILE_NO_RANKING,El ranking todavía no está disponible.,Ranking is not available yet.
@@ -300,7 +304,7 @@ PROFILE_NAME_REQUIRED,"Escribe un nombre para guardar el perfil.","Enter a name 
 PROFILE_SAVING,"Guardando perfil…","Saving profile…"
 PROFILE_SAVED,"Perfil actualizado.","Profile updated."
 PROFILE_SAVE_FAILED,"No se pudo guardar el perfil. Revisa tu conexión e inténtalo otra vez.","Could not save your profile. Check your connection and try again."
-PROFILE_RANK_PLAYER,"Detective #%s","Detective #%s"
+PROFILE_RANK_PLAYER,"Detective %d","Detective %d"
 ADMIN_WINDOW_TITLE,"Administración de casos","Case administration"
 ADMIN_SELECT_JSON,"Selecciona un archivo JSON o pega su contenido para publicarlo.","Choose a JSON file or paste its content to publish a case."
 ADMIN_PUBLISH_HEADING,"Publicar un expediente nuevo","Publish a new case file"
