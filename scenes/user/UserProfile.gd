@@ -32,6 +32,9 @@ var _ranking_name_cache: Dictionary = {}
 var _ranking_name_requests: Dictionary = {}
 var _profile_save_pending := false
 var _edit_status: Label
+var _profile_stats: Dictionary = {}
+var _case_title_cache: Dictionary = {}
+var _case_titles_requested := false
 var _avatar_options: Array[String] = [
 	"res://assets/characters/default_character.svg",
 	"res://Imagenes/Personajes/Personajes/Hombrees/Hombre1.png",
@@ -56,6 +59,7 @@ func _ready() -> void:
 	APIService.auth_logout_warning.connect(_on_logout_warning)
 	APIService.profile_loaded.connect(_on_profile_loaded)
 	APIService.profile_stats_loaded.connect(_on_stats_loaded)
+	APIService.case_library_loaded.connect(_on_case_titles_loaded)
 	APIService.achievements_loaded.connect(_on_achievements_loaded)
 	APIService.ranking_loaded.connect(_on_ranking_loaded)
 	APIService.public_display_name_loaded.connect(_on_public_display_name_loaded)
@@ -72,6 +76,7 @@ func _exit_tree() -> void:
 	_disconnect_signal(APIService.auth_logout_warning, _on_logout_warning)
 	_disconnect_signal(APIService.profile_loaded, _on_profile_loaded)
 	_disconnect_signal(APIService.profile_stats_loaded, _on_stats_loaded)
+	_disconnect_signal(APIService.case_library_loaded, _on_case_titles_loaded)
 	_disconnect_signal(APIService.achievements_loaded, _on_achievements_loaded)
 	_disconnect_signal(APIService.ranking_loaded, _on_ranking_loaded)
 	_disconnect_signal(APIService.public_display_name_loaded, _on_public_display_name_loaded)
@@ -362,6 +367,9 @@ func _logout() -> void:
 ## the signed-out view and empty every per-player block.
 func _on_logged_out() -> void:
 	_profile_data.clear()
+	_profile_stats.clear()
+	_case_title_cache.clear()
+	_case_titles_requested = false
 	_ranking_entries.clear()
 	_ranking_name_cache.clear()
 	_ranking_name_requests.clear()
@@ -422,12 +430,13 @@ func _on_profile_loaded(profile: Dictionary) -> void:
 
 
 func _on_stats_loaded(stats: Dictionary) -> void:
+	_profile_stats = stats.duplicate(true)
 	_clear_children(_stats_list)
 	var experience := SafeText.integer(stats.get("experience"), 0)
 	var level := SafeText.integer(stats.get("level"), 0)
 	if level < 1:
 		level = _level_for_experience(experience)
-	_profile_level.text = tr("PROFILE_LEVEL") % level
+	_profile_level.text = "%s · %s" % [_level_name(level), tr("PROFILE_LEVEL") % level]
 	_add_stat(tr("PROFILE_CASES_SOLVED"), SafeText.integer(stats.get("solvedCases"), 0))
 	_add_stat(
 		tr("PROFILE_TOTAL_TIME"),
@@ -453,10 +462,28 @@ func _on_stats_loaded(stats: Dictionary) -> void:
 				var seconds := SafeText.integer(entry.get("bestTimeSeconds"), -1)
 				if case_id.is_empty() or mode.is_empty() or seconds < 0:
 					continue
+				var case_title := SafeText.text(_case_title_cache.get(case_id, ""), "")
+				if case_title.is_empty():
+					case_title = tr("PROFILE_CASE_UNKNOWN")
 				_add_stat(
-					"%s · %s · %s" % [tr("PROFILE_BEST_TIME"), mode, case_id],
+					"%s · %s · %s" % [tr("PROFILE_BEST_TIME"), mode, case_title],
 					_format_seconds(seconds)
 				)
+		if not _case_titles_requested:
+			_case_titles_requested = true
+			APIService.load_case_library()
+
+
+func _on_case_titles_loaded(case_summaries: Array) -> void:
+	for summary: Variant in case_summaries:
+		if not summary is Dictionary:
+			continue
+		var case_id := SafeText.text(summary.get("id"), "")
+		var case_title := SafeText.text(summary.get("title"), "")
+		if not case_id.is_empty() and not case_title.is_empty():
+			_case_title_cache[case_id] = case_title
+	if not _profile_stats.is_empty():
+		_on_stats_loaded(_profile_stats)
 
 
 func _on_achievements_loaded(achievements: Array) -> void:
@@ -570,6 +597,20 @@ func _level_for_experience(experience: int) -> int:
 			break
 		level = index + 1
 	return level
+
+
+func _level_name(level: int) -> String:
+	if level >= 18:
+		return tr("PROFILE_LEVEL_LEGEND")
+	if level >= 14:
+		return tr("PROFILE_LEVEL_MASTER")
+	if level >= 10:
+		return tr("PROFILE_LEVEL_EXPERT")
+	if level >= 6:
+		return tr("PROFILE_LEVEL_DETECTIVE")
+	if level >= 3:
+		return tr("PROFILE_LEVEL_INVESTIGATOR")
+	return tr("PROFILE_LEVEL_ROOKIE")
 
 
 func _on_api_error(status_code: int, message: String) -> void:

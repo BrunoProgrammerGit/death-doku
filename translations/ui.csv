@@ -204,6 +204,13 @@ PROFILE_LOGIN,Iniciar sesión,Sign in
 PROFILE_LOGIN_OK,Sesión iniciada.,Signed in.
 PROFILE_LOGIN_REQUIRED,Inicia sesión para cargar tu perfil.,Sign in to load your profile.
 PROFILE_LEVEL,Nivel %d,Level %d
+PROFILE_LEVEL_ROOKIE,Novato,Rookie
+PROFILE_LEVEL_INVESTIGATOR,Aprendiz,Apprentice
+PROFILE_LEVEL_DETECTIVE,Investigador,Investigator
+PROFILE_LEVEL_EXPERT,Detective experto,Expert detective
+PROFILE_LEVEL_MASTER,Maestro detective,Master detective
+PROFILE_LEVEL_LEGEND,Leyenda,Legend
+PROFILE_CASE_UNKNOWN,Expediente,Case file
 PROFILE_LOGOUT,Cerrar sesión,Sign out
 PROFILE_NO_ACHIEVEMENTS,Aún no hay logros desbloqueados.,No achievements unlocked yet.
 PROFILE_NO_RANKING,El ranking todavía no está disponible.,Ranking is not available yet.
