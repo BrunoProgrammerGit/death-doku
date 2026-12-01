@@ -2,10 +2,8 @@ extends Window
 
 ## Keycloak device authorization grant (RFC 8628).
 ##
-## The client never handles passwords: the player opens the verification page
-## in the browser, enters the user_code and approves the session there.
-## Only the user_code and the verification URIs are displayed; the device_code
-## and the tokens stay inside APIService, in memory.
+## The client never handles passwords: the player approves the session in the
+## browser. The device code and tokens stay inside APIService, in memory.
 
 const MUTED := Color("#6E6259")
 const INK := Color("#1E1815")
@@ -27,8 +25,6 @@ var _waiting_detail: VBoxContainer
 var _error_box: VBoxContainer
 var _avatar_box: VBoxContainer
 var _success_box: VBoxContainer
-var _user_code_label: Label
-var _url_label: Label
 var _status: Label
 var _error_message: Label
 var _avatar_status: Label
@@ -41,8 +37,6 @@ var _selected_avatar_path: String = ""
 var _avatar_paths: Array[String] = []
 var _register_mode: bool = false
 var _state: int = State.INITIAL
-var _user_code: String = ""
-var _verification_uri: String = ""
 var _verification_uri_complete: String = ""
 
 
@@ -137,23 +131,6 @@ func _build_interface() -> void:
 	_waiting_detail = VBoxContainer.new()
 	_waiting_detail.add_theme_constant_override("separation", 10)
 	_waiting_box.add_child(_waiting_detail)
-	var code_caption := Label.new()
-	code_caption.text = tr("AUTH_DEVICE_CODE_LABEL")
-	code_caption.add_theme_color_override("font_color", MUTED)
-	_waiting_detail.add_child(code_caption)
-	_user_code_label = Label.new()
-	_user_code_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_user_code_label.add_theme_font_size_override("font_size", 44)
-	_user_code_label.add_theme_color_override("font_color", INK)
-	_waiting_detail.add_child(_user_code_label)
-	var url_caption := Label.new()
-	url_caption.text = tr("AUTH_DEVICE_URL_LABEL")
-	url_caption.add_theme_color_override("font_color", MUTED)
-	_waiting_detail.add_child(url_caption)
-	_url_label = Label.new()
-	_url_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_url_label.add_theme_color_override("font_color", INK)
-	_waiting_detail.add_child(_url_label)
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_theme_constant_override("separation", 8)
@@ -161,9 +138,6 @@ func _build_interface() -> void:
 	var open_browser := _button(tr("AUTH_DEVICE_OPEN"))
 	open_browser.pressed.connect(_open_browser)
 	actions.add_child(open_browser)
-	var copy_code := _button(tr("AUTH_DEVICE_COPY"))
-	copy_code.pressed.connect(_copy_code)
-	actions.add_child(copy_code)
 	_status = Label.new()
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_waiting_box.add_child(_status)
@@ -266,8 +240,6 @@ func _button(button_text: String) -> Button:
 
 func _prepare_initial() -> void:
 	APIService.cancel_device_login()
-	_user_code = ""
-	_verification_uri = ""
 	_verification_uri_complete = ""
 	_selected_avatar_path = ""
 	if is_instance_valid(_name_input):
@@ -328,11 +300,7 @@ func _set_state(state: int) -> void:
 func _on_device_code_ready(code: Dictionary) -> void:
 	if _state != State.WAITING:
 		return
-	_user_code = SafeText.text(code.get("user_code"), "")
-	_verification_uri = SafeText.text(code.get("verification_uri"), "")
 	_verification_uri_complete = SafeText.text(code.get("verification_uri_complete"), "")
-	_user_code_label.text = _user_code
-	_url_label.text = _verification_uri
 	_waiting_detail.visible = true
 	_status.text = tr("AUTH_DEVICE_WAITING")
 
@@ -452,13 +420,11 @@ func _on_visibility_changed() -> void:
 		APIService.cancel_device_login()
 
 
-# --- Browser and clipboard ---------------------------------------------------
+# --- Browser -----------------------------------------------------------------
 
 
 func _open_browser() -> void:
 	var target := _verification_uri_complete
-	if target.is_empty() or not AppConfig.is_allowed_verification_url(target):
-		target = _verification_uri
 	if not AppConfig.is_allowed_verification_url(target):
 		_status.text = (
 			tr("AUTH_DEVICE_URL_INVALID")
@@ -473,13 +439,6 @@ func _open_browser() -> void:
 			+ "\n"
 			+ tr("AUTH_DEVICE_MANUAL_HINT")
 		)
-
-
-func _copy_code() -> void:
-	if _user_code.is_empty():
-		return
-	DisplayServer.clipboard_set(_user_code)
-	_status.text = tr("AUTH_DEVICE_COPIED")
 
 
 # --- Avatar ------------------------------------------------------------------

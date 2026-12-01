@@ -6,7 +6,7 @@
 ;     ├── Background (ColorRect)
 ;     └── MarginContainer
 ;         └── VBoxContainer (title, hint, state boxes: initial, waiting
-;             with user_code/URL/open/copy, error with retry, avatar, success)
+;             with browser action and status, error with retry, avatar, success)
 
 [ext_resource type="Script" path="res://scenes/user/AuthModal.gd" id="1_auth"]
 

@@ -11,14 +11,11 @@ AUTH_AVATAR_REQUIRED,Elige un retrato primero.,Choose a portrait first.
 AUTH_AVATAR_SAVE,Guardar,Save
 AUTH_AVATAR_SKIP,Ahora no,Not now
 AUTH_DEVICE_CANCEL,Cancelar,Cancel
-AUTH_DEVICE_CODE_LABEL,Escribe este código en la página,Enter this code on the page
 AUTH_DEVICE_CONNECTION,No pudimos conectar con el servidor de identidad.,We could not reach the identity server.
 AUTH_DEVICE_CONNECTING,Conectando con el servidor de identidad...,Connecting to the identity server...
 AUTH_DEVICE_CONTINUE,Continuar,Continue
-AUTH_DEVICE_COPIED,Código copiado.,Code copied.
-AUTH_DEVICE_COPY,Copiar código,Copy code
 AUTH_DEVICE_DENIED,Se rechazó el inicio de sesión.,Sign-in was denied.
-AUTH_DEVICE_EXPIRED,El código caducó. Genera uno nuevo.,The code expired. Generate a new one.
+AUTH_DEVICE_EXPIRED,Se agotó el tiempo para iniciar sesión. Inténtalo de nuevo.,Sign-in timed out. Please try again.
 AUTH_DEVICE_INITIAL_HINT,Inicia sesión con tu cuenta desde el navegador. Aquí no escribes tu contraseña.,Sign in with your account in the browser. You do not type your password here.
 AUTH_DEVICE_INVALID,La respuesta del servidor de identidad no es válida.,The identity server response is not valid.
 AUTH_DEVICE_NOT_CONFIGURED,El inicio de sesión no está configurado en este equipo.,Sign-in is not configured on this machine.
@@ -30,10 +27,9 @@ AUTH_DEVICE_SERVER_ERROR,El servidor de identidad respondió con un error.,The i
 AUTH_DEVICE_SLOW_DOWN,El servidor pidió esperar un poco más. Seguimos intentando...,The server asked to wait a little longer. Still trying...
 AUTH_DEVICE_START,Iniciar sesión con el navegador,Sign in with the browser
 AUTH_DEVICE_URL_INVALID,La dirección de verificación no es válida; no se abrirá el navegador.,The verification address is not valid; the browser will not open.
-AUTH_DEVICE_URL_LABEL,Dirección de verificación,Verification address
 AUTH_DEVICE_WAITING,Esperando a que completes el inicio de sesión...,Waiting for you to finish signing in...
-AUTH_DEVICE_WAITING_HINT,"Se abrió tu navegador. Comprueba que el código de la página coincida con este. Si te lo pide, escríbelo allí.","Your browser opened. Check that the code on the page matches this one. If prompted, type it there."
-AUTH_DEVICE_MANUAL_HINT,"Si el navegador no se abrió o la dirección no es válida, copia la dirección y el código a mano.","If the browser did not open or the address is not valid, copy the address and the code by hand."
+AUTH_DEVICE_WAITING_HINT,Pulsa Abrir navegador y completa allí el inicio de sesión.,Select Open browser and finish signing in there.
+AUTH_DEVICE_MANUAL_HINT,Inténtalo de nuevo o revisa la configuración del navegador.,Please try again or check your browser settings.
 AUTH_LOGIN_ACTION,Iniciar sesión,Sign in
 AUTH_LOGIN_TITLE,Inicia sesión en tu cuenta,Sign in to your account
 AUTH_LOGOUT_WARNING,No se pudo cerrar la sesión en el servidor; ciérrala desde el navegador.,We could not close the session on the server; close it from your browser.
