@@ -4,7 +4,7 @@ extends SceneTree
 ##
 ## Covered:
 ## - every AuthModal state, including the new PROFILE step (ordinal 4 stays SUCCESS)
-## - the waiting/manual-copy texts
+## - the browser-only waiting panel and its error texts
 ## - simulated profiles with no name, no avatar, both and explicit JSON nulls
 ## - the combined PUT /usuarios/users/me {name, avatar} and its validation
 ## - nullable response fields rendered by UserProfile, CaseLibrary, GameBoard,
@@ -272,9 +272,9 @@ func _test_waiting_texts() -> void:
 	var expected_hint := String(modal.tr("AUTH_DEVICE_WAITING_HINT"))
 	TestSupport.check(hint.text == expected_hint, "WAITING uses AUTH_DEVICE_WAITING_HINT")
 	TestSupport.check(
-		expected_hint.to_lower().contains("código")
-		and expected_hint.to_lower().contains("navegador"),
-		"WAITING hint explains the code and the browser"
+		expected_hint.to_lower().contains("navegador")
+		and not expected_hint.to_lower().contains("código"),
+		"WAITING hint directs the player to the browser"
 	)
 
 	_api.device_auth_code_ready.emit(
@@ -285,21 +285,37 @@ func _test_waiting_texts() -> void:
 		}
 	)
 	TestSupport.check(
-		(modal.get("_user_code_label") as Label).text == "ABCD-1234",
-		"device code reaches the label"
-	)
-	TestSupport.check(
 		(modal.get("_waiting_detail") as Control).visible,
-		"device code toggles the waiting detail"
+		"device response shows the waiting detail"
+	)
+	var waiting_detail := modal.get("_waiting_detail") as VBoxContainer
+	var actions := waiting_detail.get_child(0) as HBoxContainer
+	TestSupport.check(
+		waiting_detail.get_child_count() == 1
+		and actions != null
+		and actions.get_child_count() == 1
+		and actions.get_child(0) is Button
+		and (actions.get_child(0) as Button).text == modal.tr("AUTH_DEVICE_OPEN"),
+		"waiting panel only offers the browser action"
+	)
+	var visible_texts: Array[String] = []
+	TestSupport.collect_texts(modal, visible_texts)
+	var shows_code_or_url := false
+	for visible_text in visible_texts:
+		if visible_text.contains("ABCD-1234") or visible_text.contains("http://127.0.0.1:18180/verify"):
+			shows_code_or_url = true
+			break
+	TestSupport.check(
+		not shows_code_or_url,
+		"waiting panel does not display the code or verification URL"
 	)
 
-	modal.set("_verification_uri", "")
 	modal.set("_verification_uri_complete", "")
 	modal.call("_open_browser")
 	var manual_hint := String(modal.tr("AUTH_DEVICE_MANUAL_HINT"))
 	TestSupport.check(
 		(modal.get("_status") as Label).text.contains(manual_hint),
-		"invalid URL tells the player to copy by hand"
+		"invalid URL tells the player to retry"
 	)
 
 	_set_state(modal, "WAITING")
@@ -307,7 +323,7 @@ func _test_waiting_texts() -> void:
 	TestSupport.check(_state(modal) == int(_state_names(modal).get("ERROR", -1)), "unsafe_url goes to ERROR")
 	TestSupport.check(
 		(modal.get("_error_message") as Label).text.contains(manual_hint),
-		"unsafe_url error mentions the manual copy"
+		"unsafe_url error tells the player to retry"
 	)
 
 	_api.device_auth_code_ready.emit(
