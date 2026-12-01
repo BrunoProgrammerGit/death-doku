@@ -1,7 +1,13 @@
 extends Node
-## The imported project translations cover the original UI. This small runtime
-## table fills keys added after the last CSV import, including desktop exports.
+
+const TranslationCatalog = preload("res://translations/TranslationCatalog.gd")
+## Merge the checked-in catalog so desktop exports do not depend on the CSV import cache.
 const EXTRA_ES: Dictionary = {
+	"MENU_FOOTER": "DEATHDOKU",
+	"MENU_PLAY": "JUGAR",
+	"MENU_TIMED": "CONTRARRELOJ",
+	"MENU_VERSUS": "MODO VERSUS",
+	"MENU_OPTIONS": "OPCIONES",
 	"UI_CLOSE": "Cerrar",
 	"CASES_VERSUS_LOGIN_REQUIRED": "Inicia sesión para entrar al modo Versus. Después volverás aquí para buscar partida.",
 	"PROFILE_EDIT": "Editar perfil",
@@ -69,6 +75,11 @@ const EXTRA_ES: Dictionary = {
 	"ADMIN_PUBLISHED": "Caso publicado correctamente: %s"
 }
 const EXTRA_EN: Dictionary = {
+	"MENU_FOOTER": "DEATHDOKU",
+	"MENU_PLAY": "PLAY",
+	"MENU_TIMED": "TIMED",
+	"MENU_VERSUS": "VERSUS MODE",
+	"MENU_OPTIONS": "OPTIONS",
 	"UI_CLOSE": "Close",
 	"CASES_VERSUS_LOGIN_REQUIRED": "Sign in to enter Versus mode. You will return here to find a match.",
 	"PROFILE_EDIT": "Edit profile",
@@ -149,6 +160,8 @@ func _ready() -> void:
 		elif source.locale.begins_with("en"):
 			_merge_translation(source, en)
 			TranslationServer.remove_translation(source)
+	_merge_extra(TranslationCatalog.ES, es)
+	_merge_extra(TranslationCatalog.EN, en)
 	_merge_extra(EXTRA_ES, es)
 	_merge_extra(EXTRA_EN, en)
 	TranslationServer.add_translation(es)

@@ -6,6 +6,24 @@ const TEXT := Color("#1E1815")
 const MUTED := Color("#6E6259")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
 const LocalPlayerData = preload("res://scenes/user/LocalPlayerData.gd")
+const ICON_PLAY = preload("res://assets/icons/menu_play.svg")
+const ICON_TIMED = preload("res://assets/icons/menu_timed.svg")
+const ICON_VERSUS = preload("res://assets/icons/menu_versus.svg")
+const ICON_OPTIONS = preload("res://assets/icons/menu_options.svg")
+const MENU_LABELS_ES := {
+	"MENU_FOOTER": "DEATHDOKU",
+	"MENU_PLAY": "JUGAR",
+	"MENU_TIMED": "CONTRARRELOJ",
+	"MENU_VERSUS": "MODO VERSUS",
+	"MENU_OPTIONS": "OPCIONES"
+}
+const MENU_LABELS_EN := {
+	"MENU_FOOTER": "DEATHDOKU",
+	"MENU_PLAY": "PLAY",
+	"MENU_TIMED": "TIMED",
+	"MENU_VERSUS": "VERSUS MODE",
+	"MENU_OPTIONS": "OPTIONS"
+}
 const MENU_BUTTON_SIZE := Vector2(250, 50)
 const MENU_TITLE_SPACING := 36.0
 const MENU_LOGO_OFFSET_Y := 20
@@ -51,7 +69,7 @@ func _build_interface() -> void:
 
 	var footer := Label.new()
 	footer.name = "MenuFooter"
-	footer.text = tr("MENU_FOOTER")
+	footer.text = _menu_text("MENU_FOOTER")
 	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	footer.add_theme_font_size_override("font_size", 12)
 	footer.add_theme_color_override("font_color", SURFACE.darkened(0.08))
@@ -111,7 +129,7 @@ func _build_menu() -> VBoxContainer:
 	separator.custom_minimum_size.x = 130
 	menu.add_child(separator)
 
-	var play := _make_menu_button(tr("MENU_PLAY"), Color("#E6C792"))
+	var play := _make_menu_button(_menu_text("MENU_PLAY"), Color("#E6C792"), ICON_PLAY)
 	play.pressed.connect(_start_game)
 	play.pressed.connect(AudioManager.play_effect.bind("menu_button"))
 	menu.add_child(play)
@@ -119,13 +137,14 @@ func _build_menu() -> VBoxContainer:
 
 	for mode in ["timed", "versus"]:
 		var translation_key := "MENU_TIMED" if mode == "timed" else "MENU_VERSUS"
-		var button := _make_menu_button(tr(translation_key), SURFACE)
+		var button_icon: Texture2D = ICON_TIMED if mode == "timed" else ICON_VERSUS
+		var button := _make_menu_button(_menu_text(translation_key), SURFACE, button_icon)
 		button.pressed.connect(_start_game.bind(mode))
 		button.pressed.connect(AudioManager.play_effect.bind("menu_button"))
 		menu.add_child(button)
 		main_buttons.append(button)
 
-	var options_button := _make_menu_button(tr("MENU_OPTIONS"), SURFACE)
+	var options_button := _make_menu_button(_menu_text("MENU_OPTIONS"), SURFACE, ICON_OPTIONS)
 	options_button.pressed.connect(_open_options)
 	options_button.pressed.connect(AudioManager.play_effect.bind("settings_button"))
 	menu.add_child(options_button)
@@ -162,9 +181,15 @@ func _configure_vertical_offset_slot(slot: CenterContainer, offset_content: Cont
 	offset_content.custom_minimum_size.y = content_height
 
 
-func _make_menu_button(label_text: String, color: Color) -> Button:
+func _make_menu_button(label_text: String, color: Color, menu_icon: Texture2D = null) -> Button:
 	var button := Button.new()
 	button.text = label_text
+	button.icon = menu_icon
+	button.add_theme_constant_override("icon_max_width", 24)
+	button.add_theme_constant_override("h_separation", 10)
+	button.icon_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	button.expand_icon = false
 	button.custom_minimum_size = MENU_BUTTON_SIZE
 	button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	button.add_theme_font_size_override("font_size", 17)
@@ -180,6 +205,15 @@ func _make_menu_button(label_text: String, color: Color) -> Button:
 	button.add_theme_stylebox_override("focus", PIXEL_UI_STYLE.button(color))
 	button.add_theme_stylebox_override("disabled", PIXEL_UI_STYLE.button(Color("#E8E2D6")))
 	return button
+
+
+func _menu_text(key: String) -> String:
+	var translated := tr(key)
+	if translated != key:
+		return translated
+	var locale := TranslationServer.get_locale().left(2).to_lower()
+	var labels: Dictionary = MENU_LABELS_EN if locale == "en" else MENU_LABELS_ES
+	return str(labels.get(key, key))
 
 
 func _start_game(mode: String = "classic") -> void:

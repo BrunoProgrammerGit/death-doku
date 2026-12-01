@@ -3,6 +3,7 @@ OPTIONS_TITLE,Configuraciones,Settings
 OPTIONS_MUSIC,Música,Music
 OPTIONS_SFX,Efectos de sonido,Sound effects
 BOARD_CONFIRM_LEAVE_TITLE,Abandonar partida,Leave match
+BOARD_CONFIRM_LEAVE_ACTION,"Sí, abandonar","Leave match"
 BOARD_CONFIRM_LEAVE,"¿Quieres salir ahora? El progreso de esta partida activa no se conservará.","Do you want to leave now? Progress in this active match will not be saved."
 AUTH_AVATAR_OPTIONAL,Elige un retrato (opcional),Choose a portrait (optional)
 AUTH_AVATAR_PREVIEW,Seleccionar este avatar,Select this avatar
@@ -169,6 +170,7 @@ CASES_ERROR_UNAUTHORIZED,Inicia sesión para consultar los casos.,Sign in to vie
 CASES_EASY,Fácil,Easy
 CASES_EMPTY,No se encontraron casos.,No cases found.
 CASES_HARD,Difícil,Hard
+CASES_LOGIN_REQUIRED,Inicia sesión para consultar y abrir los expedientes.,Sign in to browse and open case files.
 CASES_LOADING,Cargando expedientes...,Loading case files...
 CASES_LOCAL_DEMO,DEMO LOCAL,LOCAL DEMO
 CASES_MEDIUM,Media,Medium
@@ -248,10 +250,10 @@ CASES_DIFFICULTY_UNKNOWN,Dificultad sin especificar,Unknown difficulty
 MENU_CONFIG_MESSAGE,Configuracion del sistema,System configuration
 MENU_TERMINAL_ONLINE,TERMINAL: ONLINE,TERMINAL: ONLINE
 MENU_FOOTER,DEATHDOKU,DEATHDOKU
-MENU_PLAY,▶  JUGAR,▶  PLAY
-MENU_TIMED,◷  CONTRARRELOJ,◷  TIMED
-MENU_VERSUS,⚔  MODO VERSUS,⚔  VERSUS MODE
-MENU_OPTIONS,☷  OPCIONES,☷  OPTIONS
+MENU_PLAY,JUGAR,PLAY
+MENU_TIMED,CONTRARRELOJ,TIMED
+MENU_VERSUS,MODO VERSUS,VERSUS MODE
+MENU_OPTIONS,OPCIONES,OPTIONS
 OPTIONS_LANGUAGE,Idioma,Language
 OPTIONS_SPANISH,Español,Spanish
 OPTIONS_ENGLISH,Inglés,English

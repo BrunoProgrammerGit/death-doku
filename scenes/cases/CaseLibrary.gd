@@ -83,6 +83,9 @@ func _ready() -> void:
 			_status.text = tr("CASES_VERSUS_LOGIN_REQUIRED")
 			call_deferred("_prompt_versus_login")
 			return
+	if not APIService.has_session():
+		_status.text = tr("CASES_LOGIN_REQUIRED")
+		return
 	_status.text = tr("CASES_LOADING")
 	_cases_loading = true
 	APIService.load_user_stats()
@@ -484,12 +487,23 @@ func _on_login_succeeded(user: Dictionary) -> void:
 		and not SafeText.text(user.get("avatar"), "").strip_edges().is_empty()
 	):
 		_resume_pending_versus()
+		return
+	_load_cases_after_auth()
 
 
 func _on_login_profile_completed(_user: Dictionary) -> void:
 	_update_auth_controls()
-	_resume_pending_versus()
+	if _pending_versus_login:
+		_resume_pending_versus()
+	else:
+		_load_cases_after_auth()
 
+
+func _load_cases_after_auth() -> void:
+	if _cases_loading or not _case_summaries.is_empty() or not APIService.has_session():
+		return
+	APIService.load_user_stats()
+	_load_filtered_cases()
 
 func _resume_pending_versus() -> void:
 	if not _pending_versus_login or not APIService.has_session():
@@ -514,10 +528,16 @@ func _open_admin_manage_window() -> void:
 		_admin_manage_window = Window.new()
 		_admin_manage_window.title = tr("ADMIN_MANAGE_TITLE")
 		_admin_manage_window.size = Vector2i(680, 560)
-		_admin_manage_window.min_size = Vector2i(480, 360)
+		_admin_manage_window.min_size = Vector2i(520, 400)
 		_admin_manage_window.close_requested.connect(_admin_manage_window.hide)
 		_admin_manage_window.theme = PIXEL_UI_STYLE.ui_theme()
 		add_child(_admin_manage_window)
+		var paper_background := PanelContainer.new()
+		paper_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		paper_background.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(0.0))
+		paper_background.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		paper_background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_admin_manage_window.add_child(paper_background)
 		var margin := MarginContainer.new()
 		margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 		margin.add_theme_constant_override("margin_left", 16)
@@ -530,17 +550,23 @@ func _open_admin_manage_window() -> void:
 		margin.add_child(column)
 		var heading := _label(tr("ADMIN_MANAGE_TITLE"))
 		heading.add_theme_font_size_override("font_size", 22)
+		heading.add_theme_color_override("font_color", INK)
 		column.add_child(heading)
 		_admin_manage_status = _label(tr("ADMIN_LOADING_CASES"))
+		_admin_manage_status.add_theme_color_override("font_color", INK)
 		column.add_child(_admin_manage_status)
 		var scroll := ScrollContainer.new()
 		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		column.add_child(scroll)
 		_admin_manage_list = VBoxContainer.new()
 		_admin_manage_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_admin_manage_list.add_theme_constant_override("separation", 8)
 		scroll.add_child(_admin_manage_list)
 		var footer := HBoxContainer.new()
 		footer.alignment = BoxContainer.ALIGNMENT_END
+		footer.add_theme_constant_override("separation", 10)
 		column.add_child(footer)
 		var reload := _button(tr("ADMIN_RELOAD_CASES"))
 		reload.pressed.connect(APIService.load_admin_cases)
@@ -572,16 +598,26 @@ func _on_admin_cases_loaded(cases: Array) -> void:
 		var case_id := SafeText.text(item.get("id"), "")
 		if case_id.is_empty():
 			continue
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 10)
+		var row := PanelContainer.new()
+		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.flat_panel(PIXEL_UI_STYLE.PAPER_BUTTON, 8.0, PIXEL_UI_STYLE.ACCENT, Vector2.ZERO))
 		_admin_manage_list.add_child(row)
+		var row_content := VBoxContainer.new()
+		row_content.add_theme_constant_override("separation", 6)
+		row.add_child(row_content)
 		var title := _label("%s · %s" % [SafeText.text(item.get("title"), case_id), SafeText.text(item.get("category"), "")])
+		title.add_theme_color_override("font_color", INK)
 		title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		row.add_child(title)
+		title.custom_minimum_size.x = 0
+		row_content.add_child(title)
+		var action_row := HBoxContainer.new()
+		action_row.alignment = BoxContainer.ALIGNMENT_END
+		row_content.add_child(action_row)
 		var delete_button := _button(tr("ADMIN_DELETE_CASE"))
+		delete_button.custom_minimum_size = Vector2(96, 38)
 		delete_button.pressed.connect(_request_admin_case_delete.bind(case_id, SafeText.text(item.get("title"), case_id)))
-		row.add_child(delete_button)
+		action_row.add_child(delete_button)
 
 
 func _request_admin_case_delete(case_id: String, case_title: String) -> void:
@@ -809,7 +845,7 @@ func _on_logged_out() -> void:
 	_cases_loading = false
 	for child in _case_list.get_children():
 		child.queue_free()
-	_status.text = tr("CASES_EMPTY")
+	_status.text = tr("CASES_LOGIN_REQUIRED")
 
 
 func _category_label(category: String) -> String:

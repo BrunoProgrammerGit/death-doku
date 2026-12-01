@@ -58,6 +58,7 @@ var _elapsed_remainder: float = 0.0
 var _poll_elapsed: float = 0.0
 var _result_open: bool = false
 var _result_dialog_shown: bool = false
+var _leave_confirmation_overlay: Control
 var _request_started: bool = false
 var _timed_out: bool = false
 var _versus_cancel_in_flight: bool = false
@@ -3101,15 +3102,63 @@ func _leave_board() -> void:
 		or not versus_match_id.is_empty()
 	)
 	if active_match and not _result_open:
-		var dialog := ConfirmationDialog.new()
-		dialog.title = tr("BOARD_CONFIRM_LEAVE_TITLE")
-		dialog.dialog_text = tr("BOARD_CONFIRM_LEAVE")
-		dialog.confirmed.connect(_confirm_leave_board)
-		dialog.canceled.connect(func(): dialog.queue_free())
-		add_child(dialog)
-		dialog.popup_centered(Vector2(430, 180))
+		_show_leave_confirmation()
 		return
 	_confirm_leave_board()
+
+
+func _show_leave_confirmation() -> void:
+	if is_instance_valid(_leave_confirmation_overlay):
+		return
+	var overlay := Control.new()
+	overlay.name = "LeaveMatchConfirmation"
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.z_index = 1000
+	overlay.theme = PIXEL_UI_STYLE.ui_theme()
+	_leave_confirmation_overlay = overlay
+	add_child(overlay)
+	var shade := ColorRect.new()
+	shade.color = Color(PIXEL_UI_STYLE.INK, 0.58)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_STOP
+	overlay.add_child(shade)
+	var center := CenterContainer.new()
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay.add_child(center)
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(520, 220)
+	panel.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.paper_panel(18.0))
+	panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	center.add_child(panel)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 14)
+	panel.add_child(content)
+	var title := Label.new()
+	title.text = tr("BOARD_CONFIRM_LEAVE_TITLE")
+	title.add_theme_font_size_override("font_size", 24)
+	title.add_theme_color_override("font_color", PIXEL_UI_STYLE.INK)
+	content.add_child(title)
+	var message := Label.new()
+	message.text = tr("BOARD_CONFIRM_LEAVE")
+	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	message.custom_minimum_size.y = 62
+	message.add_theme_color_override("font_color", PIXEL_UI_STYLE.INK)
+	content.add_child(message)
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_END
+	actions.add_theme_constant_override("separation", 12)
+	content.add_child(actions)
+	var cancel_button := _button(tr("UI_CANCEL"))
+	cancel_button.pressed.connect(overlay.queue_free)
+	actions.add_child(cancel_button)
+	var leave_button := _button(tr("BOARD_CONFIRM_LEAVE_ACTION"), true)
+	leave_button.pressed.connect(
+		func() -> void:
+			overlay.queue_free()
+			_confirm_leave_board()
+	)
+	actions.add_child(leave_button)
+	cancel_button.grab_focus()
 
 
 func _confirm_leave_board() -> void:
