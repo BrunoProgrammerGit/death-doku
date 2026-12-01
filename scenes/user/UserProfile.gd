@@ -6,6 +6,7 @@ const INK := Color("#1E1815")
 const DEFAULT_AVATAR: Texture2D = preload("res://assets/characters/default_character.svg")
 const SafeText := preload("res://core/SafeText.gd")
 const PIXEL_UI_STYLE = preload("res://scenes/board/PixelUiStyle.gd")
+const PIXEL_ICON_SCRIPT = preload("res://scenes/board/PixelArtIcon.gd")
 
 var _status: Label
 var _profile_name: Label
@@ -403,13 +404,51 @@ func _on_achievements_loaded(achievements: Array) -> void:
 		var code := SafeText.text(achievement.get("code"), "").to_upper()
 		var title := tr("MEDAL_" + code) if not code.is_empty() else SafeText.text(achievement.get("name"), tr("PROFILE_ACHIEVEMENT"))
 		var description := tr("MEDAL_DESC_" + code) if not code.is_empty() else SafeText.text(achievement.get("description"), "")
-		var icon := SafeText.text(achievement.get("icon"), "🏅")
-		var label_text := "%s %s" % [icon, title]
+		var card := PanelContainer.new()
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.add_theme_stylebox_override(
+			"panel",
+			PIXEL_UI_STYLE.flat_panel(Color("#FAF6EC"), 8.0, Color("#C8BFA8"), Vector2.ZERO)
+		)
+		_achievements_list.add_child(card)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		card.add_child(row)
+		var icon = PIXEL_ICON_SCRIPT.new()
+		icon.kind = _achievement_icon_kind(code)
+		icon.custom_minimum_size = Vector2(32, 32)
+		icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(icon)
+		var text := VBoxContainer.new()
+		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		text.add_theme_constant_override("separation", 2)
+		row.add_child(text)
+		var title_label := _field_label(title)
+		title_label.add_theme_color_override("font_color", INK)
+		title_label.add_theme_font_size_override("font_size", 16)
+		text.add_child(title_label)
 		if not description.is_empty():
-			label_text += "\n%s" % description
-		var label := _field_label(label_text)
-		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		_achievements_list.add_child(label)
+			var description_label := _field_label(description)
+			description_label.add_theme_font_size_override("font_size", 13)
+			text.add_child(description_label)
+
+
+func _achievement_icon_kind(code: String) -> String:
+	match code:
+		"FIRST_WIN":
+			return "achievement_trophy"
+		"XP_100":
+			return "achievement_star"
+		"XP_250":
+			return "achievement_bulb"
+		"XP_500":
+			return "achievement_brain"
+		"XP_1000":
+			return "achievement_expert"
+		"WINS_3", "WINS_5", "WINS_10", "WINS_25", "STREAK_3", "STREAK_7":
+			return "achievement_medal"
+		_:
+			return "achievement_star"
 
 
 func _on_ranking_loaded(entries: Array) -> void:

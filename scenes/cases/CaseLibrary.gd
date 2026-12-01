@@ -546,6 +546,7 @@ func _open_admin_manage_window() -> void:
 		margin.add_theme_constant_override("margin_bottom", 14)
 		_admin_manage_window.add_child(margin)
 		var column := VBoxContainer.new()
+		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		column.add_theme_constant_override("separation", 8)
 		margin.add_child(column)
 		var heading := _label(tr("ADMIN_MANAGE_TITLE"))
@@ -554,17 +555,23 @@ func _open_admin_manage_window() -> void:
 		column.add_child(heading)
 		_admin_manage_status = _label(tr("ADMIN_LOADING_CASES"))
 		_admin_manage_status.add_theme_color_override("font_color", INK)
+		_admin_manage_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_admin_manage_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_admin_manage_status.custom_minimum_size.x = 0
 		column.add_child(_admin_manage_status)
 		var scroll := ScrollContainer.new()
 		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.custom_minimum_size.x = 0
 		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		column.add_child(scroll)
 		_admin_manage_list = VBoxContainer.new()
 		_admin_manage_list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_admin_manage_list.custom_minimum_size.x = 0
 		_admin_manage_list.add_theme_constant_override("separation", 8)
 		scroll.add_child(_admin_manage_list)
 		var footer := HBoxContainer.new()
+		footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		footer.alignment = BoxContainer.ALIGNMENT_END
 		footer.add_theme_constant_override("separation", 10)
 		column.add_child(footer)
@@ -600,9 +607,12 @@ func _on_admin_cases_loaded(cases: Array) -> void:
 			continue
 		var row := PanelContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.custom_minimum_size.x = 0
 		row.add_theme_stylebox_override("panel", PIXEL_UI_STYLE.flat_panel(PIXEL_UI_STYLE.PAPER_BUTTON, 8.0, PIXEL_UI_STYLE.ACCENT, Vector2.ZERO))
 		_admin_manage_list.add_child(row)
 		var row_content := VBoxContainer.new()
+		row_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row_content.custom_minimum_size.x = 0
 		row_content.add_theme_constant_override("separation", 6)
 		row.add_child(row_content)
 		var title := _label("%s · %s" % [SafeText.text(item.get("title"), case_id), SafeText.text(item.get("category"), "")])
