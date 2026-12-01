@@ -19,6 +19,7 @@ func _run() -> void:
 	_api = root.get_node("APIService")
 	_set_test_session()
 	await process_frame
+	await _test_mode_selection_color()
 	await _test_empty_library()
 	await _test_four_and_variable_counts()
 	await _test_filters_and_http_error()
@@ -119,6 +120,35 @@ func _case_row_title(library: Node, index: int) -> String:
 		return ""
 	var title := list.get_child(index).find_child("CaseTitle", true, false) as Label
 	return title.text if title != null else ""
+
+
+func _test_mode_selection_color() -> void:
+	await TestSupport.reset(self)
+	_api.set("selected_mode", "classic")
+	var library := await _spawn_library()
+	var buttons: Dictionary = library.get("_mode_buttons")
+	var classic := buttons.get("classic") as Button
+	var timed := buttons.get("timed") as Button
+	var versus := buttons.get("versus") as Button
+	TestSupport.check(
+		classic.toggle_mode and timed.toggle_mode and versus.toggle_mode
+		and classic.button_pressed and not timed.button_pressed and not versus.button_pressed
+		and classic.get_theme_stylebox("pressed") != classic.get_theme_stylebox("normal"),
+		"classic starts with a persistent selected color"
+	)
+	library.call("_set_mode", "timed")
+	TestSupport.check(
+		not classic.button_pressed and timed.button_pressed and not versus.button_pressed,
+		"switching to timed moves the selected color"
+	)
+	_api.set("selected_mode", "versus")
+	library.call("_update_mode_buttons")
+	TestSupport.check(
+		not classic.button_pressed and not timed.button_pressed and versus.button_pressed,
+		"versus is highlighted when it is the active mode"
+	)
+	_api.set("selected_mode", "classic")
+	await _drop(library)
 
 
 func _test_empty_library() -> void:

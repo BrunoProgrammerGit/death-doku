@@ -49,6 +49,7 @@ var _admin_delete_confirmation: ConfirmationDialog
 var _pending_versus_login := false
 var _cases_loading := false
 var _case_summaries: Array = []
+var _mode_buttons: Dictionary = {}
 
 
 func _ready() -> void:
@@ -70,19 +71,22 @@ func _ready() -> void:
 	APIService.admin_cases_load_failed.connect(_on_admin_cases_load_failed)
 	APIService.admin_case_delete_finished.connect(_on_admin_case_delete_finished)
 	_update_auth_controls()
+	if APIService.selected_mode not in ["classic", "timed", "versus"]:
+		APIService.selected_mode = "classic"
 	if APIService.selected_mode == "versus":
 		if APIService.offline_mode:
 			APIService.selected_mode = "classic"
 			UIManager.show_toast(tr("OFFLINE_VERSUS_UNAVAILABLE"), "info")
-		else:
-			APIService.selected_case = {}
-			if APIService.has_session():
-				call_deferred("_set_mode", "versus")
-				return
-			_pending_versus_login = true
-			_status.text = tr("CASES_VERSUS_LOGIN_REQUIRED")
-			call_deferred("_prompt_versus_login")
+	_update_mode_buttons()
+	if APIService.selected_mode == "versus":
+		APIService.selected_case = {}
+		if APIService.has_session():
+			call_deferred("_set_mode", "versus")
 			return
+		_pending_versus_login = true
+		_status.text = tr("CASES_VERSUS_LOGIN_REQUIRED")
+		call_deferred("_prompt_versus_login")
+		return
 	if not APIService.has_session():
 		_status.text = tr("CASES_LOGIN_REQUIRED")
 		return
@@ -215,18 +219,31 @@ func _build_interface() -> void:
 	modes_panel.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	layout.add_child(modes_panel)
 	modes_panel.add_child(modes)
+	var mode_group := ButtonGroup.new()
 	var classic := _button(tr("CASES_CLASSIC"))
+	classic.toggle_mode = true
+	classic.button_group = mode_group
+	PIXEL_UI_STYLE.style_button(classic)
 	classic.pressed.connect(_set_mode.bind("classic"))
 	classic.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	modes.add_child(classic)
+	_mode_buttons["classic"] = classic
 	var timed := _button(tr("CASES_TIMED"))
+	timed.toggle_mode = true
+	timed.button_group = mode_group
+	PIXEL_UI_STYLE.style_button(timed)
 	timed.pressed.connect(_set_mode.bind("timed"))
 	timed.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	modes.add_child(timed)
+	_mode_buttons["timed"] = timed
 	var versus := _button(tr("CASES_VERSUS"))
+	versus.toggle_mode = true
+	versus.button_group = mode_group
+	PIXEL_UI_STYLE.style_button(versus)
 	versus.pressed.connect(AudioManager.play_effect.bind("ui_click"))
 	versus.pressed.connect(_set_mode.bind("versus"))
 	modes.add_child(versus)
+	_mode_buttons["versus"] = versus
 
 	_case_scroll = ScrollContainer.new()
 	_case_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -462,10 +479,12 @@ func _open_tutorial_case() -> void:
 
 func _set_mode(mode: String) -> void:
 	if APIService.offline_mode and mode == "versus":
+		_update_mode_buttons()
 		UIManager.show_toast(tr("OFFLINE_VERSUS_UNAVAILABLE"), "info")
 		return
 	if mode == "versus":
 		APIService.selected_mode = "versus"
+		_update_mode_buttons()
 		APIService.selected_case = {}
 		if not APIService.has_session():
 			_pending_versus_login = true
@@ -475,12 +494,19 @@ func _set_mode(mode: String) -> void:
 		_change_scene("res://scenes/board/GameBoard.tscn")
 		return
 	APIService.selected_mode = mode
+	_update_mode_buttons()
 	var labels := {
 		"classic": tr("CASES_MODE_CLASSIC"),
 		"timed": tr("CASES_MODE_TIMED"),
 		"versus": tr("CASES_MODE_VERSUS")
 	}
 	_status.text = "%s: %s" % [tr("CASES_MODE_SELECTED"), labels[mode]]
+
+
+func _update_mode_buttons() -> void:
+	for mode in _mode_buttons:
+		var button := _mode_buttons[mode] as Button
+		button.button_pressed = mode == APIService.selected_mode
 
 
 func _open_auth() -> void:
@@ -853,6 +879,10 @@ func _on_api_error(status_code: int, message: String) -> void:
 
 
 func _on_offline_mode_changed(enabled: bool) -> void:
+	if enabled and APIService.selected_mode == "versus":
+		APIService.selected_mode = "classic"
+		_pending_versus_login = false
+		_update_mode_buttons()
 	if not enabled or not _cases_loading:
 		return
 	_cases_loading = false

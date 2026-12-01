@@ -448,18 +448,14 @@ func _on_stats_loaded(stats: Dictionary) -> void:
 	elif best_times is Array:
 		for entry: Variant in best_times:
 			if entry is Dictionary:
+				var case_id := SafeText.text(entry.get("caseId"), "")
+				var mode := _localized_mode(SafeText.text(entry.get("mode"), ""))
+				var seconds := SafeText.integer(entry.get("bestTimeSeconds"), -1)
+				if case_id.is_empty() or mode.is_empty() or seconds < 0:
+					continue
 				_add_stat(
-					(
-						"%s · %s"
-						% [
-							tr("PROFILE_BEST_TIME"),
-							SafeText.text(
-								entry.get("caseTitle"),
-								_localized_difficulty(SafeText.text(entry.get("difficulty"), ""))
-							)
-						]
-					),
-					entry.get("time", "")
+					"%s · %s · %s" % [tr("PROFILE_BEST_TIME"), mode, case_id],
+					_format_seconds(seconds)
 				)
 
 
@@ -625,6 +621,17 @@ func _localized_difficulty(raw_difficulty: String) -> String:
 	if raw_difficulty.strip_edges().is_empty():
 		return tr("CASES_ANY_DIFFICULTY")
 	return raw_difficulty.strip_edges()
+
+
+func _localized_mode(raw_mode: String) -> String:
+	match raw_mode.strip_edges().to_upper():
+		"CLASSIC":
+			return tr("CASES_MODE_CLASSIC")
+		"TIMED":
+			return tr("CASES_MODE_TIMED")
+		"VERSUS":
+			return tr("CASES_MODE_VERSUS")
+	return raw_mode.strip_edges()
 
 
 func _clear_children(container: VBoxContainer) -> void:

@@ -17,6 +17,7 @@ var _entries: Array = []
 var _remote_achievements: Array = []
 var _remote_ranking: Array = []
 var _remote_history: Array = []
+var _case_titles: Dictionary = {}
 
 
 func _ready() -> void:
@@ -25,6 +26,7 @@ func _ready() -> void:
 	APIService.achievements_loaded.connect(_on_achievements_loaded)
 	APIService.ranking_loaded.connect(_on_ranking_loaded)
 	APIService.history_loaded.connect(_on_history_loaded)
+	APIService.case_library_loaded.connect(_on_case_library_loaded)
 	_load_screen_data()
 
 
@@ -32,6 +34,7 @@ func _exit_tree() -> void:
 	_disconnect(APIService.achievements_loaded, _on_achievements_loaded)
 	_disconnect(APIService.ranking_loaded, _on_ranking_loaded)
 	_disconnect(APIService.history_loaded, _on_history_loaded)
+	_disconnect(APIService.case_library_loaded, _on_case_library_loaded)
 
 
 func _disconnect(source: Signal, callback: Callable) -> void:
@@ -93,10 +96,17 @@ func _load_screen_data() -> void:
 			if APIService.has_session():
 				APIService.load_ranking(10)
 		"history":
+			for entry: Variant in LocalPlayerData.history():
+				if entry is Dictionary:
+					var case_id := SafeText.text(entry.get("caseId"), "")
+					var title := SafeText.text(entry.get("title"), "")
+					if not case_id.is_empty() and not title.is_empty():
+						_case_titles[case_id] = title
 			_remote_history = LocalPlayerData.cached_array("history")
 			_render_history()
 			if APIService.has_session():
 				APIService.load_match_history()
+				APIService.load_case_library()
 
 
 func _title() -> String:
@@ -138,6 +148,17 @@ func _on_ranking_loaded(entries: Array) -> void:
 func _on_history_loaded(entries: Array) -> void:
 	_remote_history = entries.duplicate(true)
 	LocalPlayerData.cache_array("history", _remote_history)
+	if screen_type == "history":
+		_render_history()
+
+
+func _on_case_library_loaded(cases: Array) -> void:
+	for case_value: Variant in cases:
+		if case_value is Dictionary:
+			var case_id := SafeText.text(case_value.get("id"), "")
+			var title := SafeText.text(case_value.get("title"), "")
+			if not case_id.is_empty() and not title.is_empty():
+				_case_titles[case_id] = title
 	if screen_type == "history":
 		_render_history()
 
@@ -302,7 +323,11 @@ func _render_history() -> void:
 	for entry: Variant in rows:
 		if not entry is Dictionary:
 			continue
-		var case_name := SafeText.text(entry.get("title"), SafeText.text(entry.get("caseId"), tr("CASES_UNTITLED")))
+		var case_id := SafeText.text(entry.get("caseId"), "")
+		var case_name := SafeText.text(
+			entry.get("title"),
+			SafeText.text(_case_titles.get(case_id), SafeText.text(case_id, tr("CASES_UNTITLED")))
+		)
 		var mode := _localized_mode(SafeText.text(entry.get("mode"), "classic"))
 		var outcome := _localized_result(SafeText.text(entry.get("result"), ""))
 		var time := _format_seconds(SafeText.integer(entry.get("timeSeconds"), -1))
@@ -313,22 +338,78 @@ func _render_history() -> void:
 
 
 func _merged_history() -> Array:
+	return _merge_history_entries(LocalPlayerData.history(), _remote_history)
+
+
+func _merge_history_entries(local_entries: Array, remote_entries: Array) -> Array:
 	var combined: Array = []
 	var ids: Dictionary = {}
-	for entry: Variant in LocalPlayerData.history() + _remote_history:
+	for entry: Variant in local_entries:
 		if not entry is Dictionary:
 			continue
 		var match_id := SafeText.text(entry.get("matchId"), "")
 		if not match_id.is_empty() and ids.has(match_id):
 			continue
 		if not match_id.is_empty():
-			ids[match_id] = true
-		combined.append(entry)
+			ids[match_id] = combined.size()
+		combined.append(entry.duplicate(true))
+	var local_count := combined.size()
+	var legacy_used: Dictionary = {}
+	for entry: Variant in remote_entries:
+		if not entry is Dictionary:
+			continue
+		var match_id := SafeText.text(entry.get("matchId"), "")
+		var existing_index := int(ids.get(match_id, -1)) if not match_id.is_empty() else -1
+		if existing_index < 0 and not match_id.is_empty():
+			existing_index = _find_legacy_history_match(combined, local_count, entry, legacy_used)
+		if existing_index >= 0:
+			var existing: Dictionary = combined[existing_index]
+			for key in ["matchId", "title", "timeSeconds"]:
+				var missing := not existing.has(key) or existing[key] == null
+				if not missing and key != "timeSeconds":
+					missing = SafeText.text(existing[key], "").is_empty()
+				if missing and entry.get(key) != null:
+					existing[key] = entry[key]
+			combined[existing_index] = existing
+			if not match_id.is_empty():
+				ids[match_id] = existing_index
+				legacy_used[existing_index] = true
+			continue
+		if not match_id.is_empty():
+			ids[match_id] = combined.size()
+		combined.append(entry.duplicate(true))
 	combined.sort_custom(
 		func(a: Dictionary, b: Dictionary) -> bool:
 			return SafeText.integer(a.get("timestamp"), 0) > SafeText.integer(b.get("timestamp"), 0)
 	)
 	return combined
+
+
+func _find_legacy_history_match(
+	entries: Array, local_count: int, remote: Dictionary, used: Dictionary
+) -> int:
+	var remote_case := SafeText.text(remote.get("caseId"), "")
+	var remote_mode := SafeText.text(remote.get("mode"), "").to_upper()
+	var remote_result := SafeText.text(remote.get("result"), "").to_upper()
+	var remote_time := SafeText.integer(remote.get("timestamp"), 0)
+	if remote_case.is_empty() or remote_mode.is_empty() or remote_result.is_empty() or remote_time <= 0:
+		return -1
+	var candidate := -1
+	for index in local_count:
+		var local: Dictionary = entries[index]
+		if used.has(index) or not SafeText.text(local.get("matchId"), "").is_empty():
+			continue
+		if (
+			SafeText.text(local.get("caseId"), "") != remote_case
+			or SafeText.text(local.get("mode"), "").to_upper() != remote_mode
+			or SafeText.text(local.get("result"), "").to_upper() != remote_result
+			or abs(SafeText.integer(local.get("timestamp"), 0) - remote_time) > 15
+		):
+			continue
+		if candidate >= 0:
+			return -1
+		candidate = index
+	return candidate
 
 
 func _add_table_row(
@@ -357,6 +438,8 @@ func _add_table_row(
 
 func _localized_mode(mode: String) -> String:
 	match mode.to_lower():
+		"tutorial":
+			return tr("UI_TUTORIAL")
 		"timed", "time_trial", "contrarreloj":
 			return tr("CASES_MODE_TIMED")
 		"versus":

@@ -65,6 +65,50 @@ func _run() -> void:
 		history_screen.get("_content") is VBoxContainer,
 		"history remains available as a profile journal screen"
 	)
+	var local_match := {
+		"matchId": "match-1", "caseId": "case-1", "title": "Caso local",
+		"mode": "classic", "result": "WON", "timeSeconds": 40, "timestamp": 1000
+	}
+	var remote_match := {
+		"matchId": "match-1", "caseId": "case-1", "mode": "CLASSIC",
+		"result": "WON", "timestamp": 995
+	}
+	var merged: Array = history_screen.call("_merge_history_entries", [local_match], [remote_match])
+	TestSupport.check(
+		merged.size() == 1 and merged[0].get("title") == "Caso local"
+		and merged[0].get("timeSeconds") == 40,
+		"local and remote copies of one match keep the title and time"
+	)
+	var legacy_match := local_match.duplicate()
+	legacy_match.erase("matchId")
+	merged = history_screen.call("_merge_history_entries", [legacy_match], [remote_match])
+	TestSupport.check(
+		merged.size() == 1 and merged[0].get("matchId") == "match-1",
+		"legacy local match without an ID merges with its remote copy"
+	)
+	var later_match := remote_match.duplicate()
+	later_match["timestamp"] = 970
+	merged = history_screen.call("_merge_history_entries", [legacy_match], [later_match])
+	TestSupport.check(merged.size() == 2, "separate legacy matches remain in history")
+	legacy_match["mode"] = "tutorial"
+	merged = history_screen.call("_merge_history_entries", [legacy_match], [remote_match])
+	TestSupport.check(merged.size() == 2, "tutorial and classic matches remain distinct")
+	TestSupport.check(
+		history_screen.call("_localized_mode", "tutorial") == history_screen.tr("UI_TUTORIAL"),
+		"tutorial history is labeled as tutorial"
+	)
+	history_screen.call("_on_case_library_loaded", [{"id": "case-remote", "title": "Caso remoto"}])
+	history_screen.set("_remote_history", [{
+		"matchId": "remote-1", "caseId": "case-remote", "mode": "CLASSIC",
+		"result": "WON", "timeSeconds": 42, "timestamp": 1000
+	}])
+	history_screen.call("_render_history")
+	var history_texts: Array[String] = []
+	TestSupport.collect_texts(history_screen.get("_content"), history_texts)
+	TestSupport.check(
+		history_texts.has("Caso remoto") and history_texts.has("00:00:42"),
+		"remote history shows the case title and elapsed time"
+	)
 	history_screen.call("_return_to_menu")
 	for _frame in 30:
 		if current_scene != null and current_scene.scene_file_path == "res://scenes/user/UserProfile.tscn":
